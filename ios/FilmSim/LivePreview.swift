@@ -9,9 +9,10 @@ import os
 /// Draws camera frames through the film simulation for the live preview (#50).
 ///
 /// The goal is the look, not a match with the saved HEIC: frames are the camera's processed
-/// video, not RAW, so tone and highlights differ. Grain is left off. Frames arrive in the
-/// sensor-native orientation and get the same focal-length crop as the develop step
-/// (`croppedThreeByTwo`), then a 90° clockwise turn into the portrait view (`PreviewGeometry`).
+/// video, not RAW, so tone and highlights differ. Grain is scaled to the preview size (#58).
+/// Frames arrive in the sensor-native orientation and get the same focal-length crop as the
+/// develop step (`croppedThreeByTwo`), then a 90° clockwise turn into the portrait view
+/// (`PreviewGeometry`).
 final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, MTKViewDelegate {
     let device: MTLDevice
     let sampleQueue = DispatchQueue(label: "PreviewRenderer.frames")
@@ -47,11 +48,15 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
 
     /// Nil `pipeline` (a LUT failed to load) shows the plain frame.
     func setLook(_ pipeline: Pipeline?, recipe: Recipe) {
-        var previewRecipe = recipe
-        previewRecipe.grainStrength = .off
-        lock.withLock {
+        let hasFrame = lock.withLock {
             self.pipeline = pipeline
-            self.recipe = previewRecipe
+            self.recipe = recipe
+            return frame != nil
+        }
+        if hasFrame {
+            DispatchQueue.main.async { [weak self] in
+                self?.view?.draw()
+            }
         }
     }
 
@@ -105,7 +110,8 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             commandBuffer: commandBuffer,
             mtlTextureProvider: { drawable.texture }
         )
-        if let pipeline, let looked = pipeline.render(image, recipe: recipe) {
+        let grainScale = PreviewGeometry.grainPixelScale(previewSize: size, focalLength: focalLength)
+        if let pipeline, let looked = pipeline.render(image, recipe: recipe, grainPixelScale: grainScale) {
             image = looked
             destination.colorSpace = Self.linearP3
         } else {

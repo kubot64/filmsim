@@ -245,4 +245,33 @@ final class LUTGeometryInvariantTests: XCTestCase {
         }
         return n > 0 ? CGPoint(x: sx / n, y: sy / n) : nil
     }
+
+    /// INV-GEOM-4: preview grain pixel scale stays in (0, 1], never shrinks as preview size grows,
+    /// and increases or stays equal for longer focal lengths (which crop a smaller piece of the sensor).
+    func testGrainPixelScaleStaysInUnitRangeAndGrowsWithSizeAndFocal() {
+        var rng = SplitMix64(seed: 39)
+        for _ in 0..<cases {
+            let w1 = Double.random(in: 1...6_000, using: &rng)
+            let h1 = Double.random(in: 1...6_000, using: &rng)
+            let factor = Double.random(in: 1...3, using: &rng)
+            let s1 = CGSize(width: w1, height: h1)
+            let s2 = CGSize(width: w1 * factor, height: h1 * factor)
+            let message = "s1=\(s1) s2=\(s2)"
+
+            let p24 = PreviewGeometry.grainPixelScale(previewSize: s1, focalLength: .mm24)
+            let p28 = PreviewGeometry.grainPixelScale(previewSize: s1, focalLength: .mm28)
+            let p35 = PreviewGeometry.grainPixelScale(previewSize: s1, focalLength: .mm35)
+            XCTAssertGreaterThan(p24, 0, message)
+            XCTAssertLessThanOrEqual(p24, 1, message)
+            XCTAssertLessThanOrEqual(p24, p28, message)
+            XCTAssertLessThanOrEqual(p28, p35, message)
+            XCTAssertLessThanOrEqual(p35, 1, message)
+
+            for focal in FocalLength.allCases {
+                let small = PreviewGeometry.grainPixelScale(previewSize: s1, focalLength: focal)
+                let large = PreviewGeometry.grainPixelScale(previewSize: s2, focalLength: focal)
+                XCTAssertLessThanOrEqual(small, large, "\(message) \(focal.displayName)")
+            }
+        }
+    }
 }

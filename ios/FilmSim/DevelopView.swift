@@ -53,17 +53,7 @@ struct DevelopView: View {
                         Picker("画角", selection: $focalLength) {
                             ForEach(FocalLength.allCases, id: \.self) { Text($0.displayName) }
                         }
-                        slider("明るさ", value: recipe.exposureEV, range: -2...2, step: 0.25, format: "%+.2f")
-                        slider("WB R", value: recipe.wbShiftR, range: -9...9, step: 1, format: "%+.0f")
-                        slider("WB B", value: recipe.wbShiftB, range: -9...9, step: 1, format: "%+.0f")
-                        slider("ハイライト", value: recipe.highlight, range: -2...4, step: 1, format: "%+.0f")
-                        slider("シャドウ", value: recipe.shadow, range: -2...4, step: 1, format: "%+.0f")
-                        Picker("グレイン", selection: recipe.grainStrength) {
-                            ForEach(GrainStrength.allCases, id: \.self) { Text($0.label) }
-                        }
-                        Picker("グレインの大きさ", selection: recipe.grainSize) {
-                            ForEach(GrainSize.allCases, id: \.self) { Text($0.label) }
-                        }
+                        RecipeAdjustmentRows(recipe: recipe)
                     } footer: {
                         Text("「写真を保存」で、この設定で現像した写真を写真ライブラリに新しく足す。元の写真と RAW はそのまま残る。ここで変えた調整は、選んでいるレシピに入り、カメラの撮影にも効く。")
                     }
@@ -93,18 +83,6 @@ struct DevelopView: View {
             .onAppear { scheduleRender() }
             .onChange(of: recipes.selected.recipe) { _, _ in scheduleRender() }
             .onChange(of: focalLength) { _, _ in scheduleRender() }
-        }
-    }
-
-    private func slider(
-        _ title: String,
-        value: Binding<Double>,
-        range: ClosedRange<Double>,
-        step: Double,
-        format: String
-    ) -> some View {
-        LabeledContent("\(title) \(String(format: format, value.wrappedValue))") {
-            Slider(value: value, in: range, step: step)
         }
     }
 
@@ -174,24 +152,5 @@ struct DevelopView: View {
                 ), thumbnailJPEG: result.thumbnailJPEG)
         }
         message = result.message
-    }
-}
-
-extension GrainStrength {
-    fileprivate var label: String {
-        switch self {
-        case .off: return "なし"
-        case .weak: return "弱"
-        case .strong: return "強"
-        }
-    }
-}
-
-extension GrainSize {
-    fileprivate var label: String {
-        switch self {
-        case .small: return "小"
-        case .large: return "大"
-        }
     }
 }

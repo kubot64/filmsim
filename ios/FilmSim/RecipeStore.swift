@@ -36,6 +36,27 @@ final class RecipeStore: ObservableObject {
         Binding(get: { self.book.selected.id }, set: { self.book.select($0) })
     }
 
+    func select(_ id: UUID) {
+        book.select(id)
+    }
+
+    func rename(_ id: UUID, to name: String) {
+        book.rename(id, to: name)
+    }
+
+    @discardableResult
+    func duplicate(_ id: UUID) -> UUID? {
+        book.duplicate(id)
+    }
+
+    func setHidden(_ id: UUID, _ hidden: Bool) {
+        book.setHidden(id, hidden)
+    }
+
+    func moveVisible(fromOffsets source: IndexSet, toOffset destination: Int) {
+        book.moveVisible(fromOffsets: source, toOffset: destination)
+    }
+
     func lutImported(named name: String, displayName: String) {
         book.addImportedLUT(named: name, displayName: displayName)
     }

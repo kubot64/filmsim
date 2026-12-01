@@ -13,12 +13,17 @@ struct DevelopView: View {
     /// The shot being re-developed, when opened from the review screen. Saves then join the shot
     /// log as new shots of the same RAW, so they show in the review screen next to the original.
     private let source: ShotRecord?
+    /// This develop's exposure compensation in EV. Starts at the source shot's, so the first develop
+    /// matches the photo (#65); it is a gain, so any value on the camera's ±3 dial develops the same
+    /// as if the shot had been taken with it. 0 for a DNG picked from Settings.
+    @State private var exposureCompensation: Double
 
     /// `rawData` opens with that DNG already loaded, for re-developing `source` from the review screen.
     init(rawData: Data? = nil, source: ShotRecord? = nil) {
         _rawData = State(initialValue: rawData)
         picksRaw = rawData == nil
         self.source = source
+        _exposureCompensation = State(initialValue: source?.exposureCompensation ?? 0)
     }
     @State private var preview: UIImage?
     /// The selected saved recipe; the sliders edit it, and the camera develops new shots with it.
@@ -31,6 +36,16 @@ struct DevelopView: View {
     @State private var renderTask: Task<Void, Never>?
 
     private var recipe: Binding<Recipe> { recipes.current }
+
+    /// The slider's value snapped to the dial's 1/3 grid, so float steps do not drift.
+    private var thirdsOfAStop: Binding<Double> {
+        Binding(
+            get: { exposureCompensation },
+            set: {
+                exposureCompensation = Double(ExposureCompensation.ev(thirds: ExposureCompensation.thirds(Float($0))))
+            }
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -53,9 +68,17 @@ struct DevelopView: View {
                         Picker("画角", selection: $focalLength) {
                             ForEach(FocalLength.allCases, id: \.self) { Text($0.displayName) }
                         }
+                        LabeledContent("露出補正 \(ExposureCompensation.label(Float(exposureCompensation)))") {
+                            Slider(
+                                value: thirdsOfAStop,
+                                in: Double(-ExposureCompensation.limitEV)...Double(ExposureCompensation.limitEV),
+                                step: 1.0 / Double(ExposureCompensation.stepsPerEV))
+                        }
                         RecipeAdjustmentRows(recipe: recipe)
                     } footer: {
-                        Text("「写真を保存」で、この設定で現像した写真を写真ライブラリに新しく足す。元の写真と RAW はそのまま残る。ここで変えた調整は、選んでいるレシピに入り、カメラの撮影にも効く。")
+                        Text(
+                            "「写真を保存」で、この設定で現像した写真を写真ライブラリに新しく足す。元の写真と RAW はそのまま残る。露出補正はこの写真だけのもので、初めは撮ったときの値。ほかの調整は、選んでいるレシピに入り、カメラの撮影にも効く。"
+                        )
                     }
                 }
             }
@@ -83,6 +106,7 @@ struct DevelopView: View {
             .onAppear { scheduleRender() }
             .onChange(of: recipes.selected.recipe) { _, _ in scheduleRender() }
             .onChange(of: focalLength) { _, _ in scheduleRender() }
+            .onChange(of: exposureCompensation) { _, _ in scheduleRender() }
         }
     }
 
@@ -117,12 +141,16 @@ struct DevelopView: View {
             guard let rawData else { return }
             let current = recipe.wrappedValue
             let currentFocal = focalLength
+            let currentCompensation = exposureCompensation
             let epoch = renderGeneration
             let rendered = await Developer.shared.displayCGImage(
-                rawData: rawData, scaleFactor: 0.25, recipe: current, focalLength: currentFocal
+                rawData: rawData, scaleFactor: 0.25, recipe: current, exposureCompensation: currentCompensation,
+                focalLength: currentFocal
             )
             if Task.isCancelled { return }
-            if renderGeneration != epoch || recipe.wrappedValue != current || focalLength != currentFocal {
+            if renderGeneration != epoch || recipe.wrappedValue != current || focalLength != currentFocal
+                || exposureCompensation != currentCompensation
+            {
                 guard renderGeneration != epoch, self.rawData != nil else { return }
                 continue
             }
@@ -142,13 +170,15 @@ struct DevelopView: View {
         let recipe = recipes.selected
         let focal = focalLength
         let result = await Developer.shared.developAndSave(
-            rawData: rawData, saveDNG: false, recipe: recipe.recipe, focalLength: focal
+            rawData: rawData, saveDNG: false, recipe: recipe.recipe, exposureCompensation: exposureCompensation,
+            focalLength: focal
         )
         if let source, let heic = result.heicAssetID {
             ShotStore.shared.append(
                 ShotRecord(
                     date: Date(), heicAssetID: heic, dngAssetID: source.dngAssetID,
-                    recipeName: recipe.name, recipe: recipe.recipe, focalLength: focal
+                    recipeName: recipe.name, recipe: recipe.recipe, focalLength: focal,
+                    exposureCompensation: exposureCompensation
                 ), thumbnailJPEG: result.thumbnailJPEG)
         }
         message = result.message

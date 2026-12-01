@@ -24,3 +24,9 @@
 - `uv run python scripts/iphone_anchor.py samples/iphone/*.DNG --ev 0 -0.35 --libraw` で、中央の明るさ、無地の面から出したアンカー、白飛びまでの段数を出し、`out/iphone_anchor/sheet.jpg` に候補の EV ごとの現像を並べる
 - 線形化は CIRAWFilter（`scripts/ci_linear.swift`）なので macOS でしか動かない。LibRaw は iPhone の DNG の周辺減光の補正を掛けないので、周辺の明るさは比べられない
 - アンカーの値を直接出せるのは、画面いっぱいの無地の面（白い壁など）だけ。明暗差のある場面は、並べた現像を見て判断する
+
+## iPhone のプレビューのコマと DNG（#65）
+
+- Debug ビルドの Settings → 開発用で「DNG も写真ライブラリに保存」と「プレビューのコマも保存（PNG）」をオンにして撮る
+- 写真アプリから AirDrop で送る（共有の「オプション」で「すべての写真データ」をオン）。`FilmSim 日時.DNG` と `FilmSim 日時 preview.PNG` が対になる
+- `samples/iphone-2026-12-01-ev/` のようにフォルダにまとめて、`uv run python scripts/preview_vs_photo.py samples/iphone-2026-12-01-ev/` で、写真がプレビューより何段明るいかを出す

@@ -26,6 +26,7 @@ from filmsim.ciraw import load_raw_linear_ciraw
 from filmsim.gamut import BT709
 from filmsim.preview_frame import (
     block_means,
+    frame_color_space,
     gap_by_level,
     pair_shots,
     rotate_upright,
@@ -45,7 +46,7 @@ def frame_info(png: Path) -> tuple[np.ndarray, dict, str]:
     with Image.open(png) as im:
         codes = np.asarray(im.convert("RGB"))
         exif = dict(im.getexif().get_ifd(EXIF_IFD))
-        space = im.info.get("Description", "")
+        space = frame_color_space(im.info)
     return codes, exif, space
 
 

@@ -17,6 +17,17 @@ def test_exposure_ev_shifts_by_one_stop():
     np.testing.assert_allclose(out, FLOG2.encode(0.18), atol=2e-3)
 
 
+def test_exposure_compensation_adds_to_the_recipe_brightness():
+    # Capture-time compensation is applied in development (#65): -2 on top of brightness +1
+    # renders like brightness -1.
+    rng = np.random.default_rng(2)
+    img = rng.random((8, 8, 3)) * 0.5
+    luts = {"id": CubeLUT.identity(33)}
+    out = render(img, Recipe(film_sim="id", exposure_ev=1.0), luts, exposure_compensation_ev=-2.0)
+    ref = render(img, Recipe(film_sim="id", exposure_ev=-1.0), luts)
+    np.testing.assert_allclose(out, ref, atol=1e-12)
+
+
 def test_grain_is_deterministic():
     rng = np.random.default_rng(1)
     img = rng.random((16, 16, 3))

@@ -54,23 +54,34 @@ final class InvariantTests: XCTestCase {
 
     // MARK: - ExposureCompensation
 
-    /// INV-EV-1: any number of dial turns stays within ±3 EV and within the device's range.
-    /// INV-EV-2: the result is on the 1/3-stop grid, unless it is pinned to a device limit
-    /// that is itself off the grid.
+    /// INV-EV-1: any number of dial turns stays within ±3 EV.
+    /// INV-EV-2: the result is on the 1/3-stop grid.
     func testSteppingStaysInRangeAndOnTheGrid() {
         var rng = SplitMix64(seed: 3)
         for seed in 0..<cases {
-            // Devices go below and above zero; their limits need not be on the 1/3 grid.
-            let device = Float.random(in: -8...(-0.5), using: &rng)...Float.random(in: 0.5...8, using: &rng)
-            let lower = max(-ExposureCompensation.limitEV, device.lowerBound)
-            let upper = min(ExposureCompensation.limitEV, device.upperBound)
             var ev: Float = 0
             for _ in 0..<Int.random(in: 1...30, using: &rng) {
-                ev = ExposureCompensation.stepped(ev, by: Int.random(in: -5...5, using: &rng), deviceRange: device)
-                XCTAssertGreaterThanOrEqual(ev, lower, "case \(seed) device=\(device)")
-                XCTAssertLessThanOrEqual(ev, upper, "case \(seed) device=\(device)")
-                let onGrid = abs(ev * 3 - (ev * 3).rounded()) < 1e-4
-                XCTAssertTrue(onGrid || ev == lower || ev == upper, "case \(seed) ev=\(ev) device=\(device)")
+                ev = ExposureCompensation.stepped(ev, by: Int.random(in: -5...5, using: &rng))
+                XCTAssertLessThanOrEqual(abs(ev), ExposureCompensation.limitEV, "case \(seed)")
+                XCTAssertEqual(ev * 3, (ev * 3).rounded(), accuracy: 1e-4, "case \(seed) ev=\(ev)")
+            }
+        }
+    }
+
+    /// INV-EV-3: the capture-time compensation renders like the same number of stops of brightness
+    /// (`Recipe.exposureEV`), whatever the recipe (#65).
+    func testCompensationActsLikeBrightness() {
+        var rng = SplitMix64(seed: 13)
+        for seed in 0..<cases {
+            var recipe = randomRecipe(&rng)
+            let thirds = ExposureCompensation.dialThirds.randomElement(using: &rng)!
+            let ev = Double(ExposureCompensation.ev(thirds: thirds))
+            let compensated = Pipeline.inputGains(recipe: recipe, exposureCompensation: ev)
+            recipe.exposureEV += ev
+            let folded = Pipeline.inputGains(recipe: recipe, exposureCompensation: 0)
+            for i in 0..<3 {
+                XCTAssertEqual(
+                    compensated[i], folded[i], accuracy: 1e-12 * folded[i], "case \(seed) ev=\(ev) \(recipe)")
             }
         }
     }

@@ -9,6 +9,7 @@ of the picture and per brightness level of the frame.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,6 +28,18 @@ def pair_shots(paths: list[Path]) -> list[tuple[Path, Path]]:
     return [
         (p, pngs[p.stem]) for p in sorted(paths) if p.suffix.lower() == ".dng" and p.stem in pngs
     ]
+
+
+def frame_color_space(png_info: dict) -> str:
+    """The color space the app wrote into the frame ("colorSpace=<name>"), or "" if none.
+
+    ImageIO stores the PNG description in the XMP packet (dc:description), not in a text chunk.
+    """
+    texts = [str(png_info.get("Description", "")), str(png_info.get("XML:com.adobe.xmp", ""))]
+    for text in texts:
+        if match := re.search(r"colorSpace=([^<\s]+)", text):
+            return match.group(1)
+    return ""
 
 
 def srgb_to_linear(codes: np.ndarray) -> np.ndarray:

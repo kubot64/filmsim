@@ -1,8 +1,11 @@
 import Foundation
 
-/// Capture-time exposure compensation, set on the camera before the shot.
-/// Unlike `Recipe.exposureEV` it changes the light reaching the sensor, so a minus value
-/// keeps highlights that would otherwise clip (issue #68).
+/// Capture-time exposure compensation, chosen on the camera screen's dial.
+/// It is not set on the camera: the camera exposes at ±0 and the compensation is a gain in
+/// development and in the live preview (`Pipeline.render`), so the two match (#65). The iPhone
+/// mostly records a minus bias as metadata (BaselineExposure) rather than less light on the
+/// sensor, and its video frames darken far more than the photo (research/notes/preview-vs-photo-ev.md).
+/// Kept apart from `Recipe.exposureEV` (brightness): it belongs to the shot, not the recipe.
 /// 1/3 EV steps up to ±3, like the X100 dial.
 public enum ExposureCompensation {
     /// UserDefaults entry, shared by the camera and settings screens. Kept across launches.
@@ -19,14 +22,11 @@ public enum ExposureCompensation {
         defaults.set(Double(value), forKey: storageKey)
     }
 
-    /// Moves `current` by `steps` thirds of a stop, snapped to the 1/3 grid and clamped to
-    /// ±3 and to the device's `minExposureTargetBias...maxExposureTargetBias`.
-    public static func stepped(_ current: Float, by steps: Int, deviceRange: ClosedRange<Float>) -> Float {
+    /// Moves `current` by `steps` thirds of a stop, snapped to the 1/3 grid and clamped to ±3.
+    public static func stepped(_ current: Float, by steps: Int) -> Float {
         let thirds = Int((current * Float(stepsPerEV)).rounded()) + steps
         let ev = Float(thirds) / Float(stepsPerEV)
-        let lower = max(-limitEV, deviceRange.lowerBound)
-        let upper = min(limitEV, deviceRange.upperBound)
-        return min(max(ev, lower), upper)
+        return min(max(ev, -limitEV), limitEV)
     }
 
     /// Every stop on the camera screen's dial (#56), in thirds: −9 (−3 EV) … +9 (+3 EV).

@@ -50,8 +50,9 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var sensorAspect = PreviewGeometry.defaultSensorAspect
     /// The part of the sensor the preview shows, which is what the shot keeps.
     var previewCrop: CGRect { PreviewGeometry.crop(sensorAspect: sensorAspect, focalLength: focalLength) }
-    /// Capture-time exposure compensation in EV (`ExposureCompensation`), separate from the recipe's.
-    /// Stored under `ExposureCompensation.storageKey`, which the settings screen also writes.
+    /// Capture-time exposure compensation in EV (`ExposureCompensation`), separate from the recipe's
+    /// brightness. Not set on the camera, which exposes at ±0: the preview and the develop step
+    /// apply it as a gain (#65). Stored under `ExposureCompensation.storageKey`.
     @Published private(set) var exposureBias = ExposureCompensation.stored()
     /// Set by a long press on the preview; cleared by the next tap.
     @Published var isAEAFLocked = false
@@ -68,9 +69,12 @@ final class CameraController: NSObject, ObservableObject {
         var processedData: Data?
         /// The preview frame at the shutter press, encoded off the main actor (#65). Nil when not saved.
         var previewFrame: Task<Data?, Never>?
+        /// The compensation when the shutter was pressed, applied when developing.
+        let exposureCompensation: Float
     }
 
     func start() async {
+        applyStoredExposureBias()
         #if targetEnvironment(simulator)
             await runSimulatedFeed()
         #else
@@ -113,7 +117,7 @@ final class CameraController: NSObject, ObservableObject {
             }
             addPreviewOutput()
             setFocalLength(FocalLength.stored())
-            applyStoredExposureBias()
+            exposeAtZeroBias(device)
             reportBayerStatus(maxPhotoSize: info.maxPhotoSize, dimensionList: info.dimensionList)
         }
         Task.detached { [session] in session.startRunning() }
@@ -203,7 +207,7 @@ final class CameraController: NSObject, ObservableObject {
         setExposureBias(exposureBias, steps: steps)
     }
 
-    /// Sets the compensation to `ev` (snapped to thirds and the device's range), from the dial.
+    /// Sets the compensation to `ev` (snapped to thirds), from the dial.
     func setExposureBias(to ev: Float) {
         setExposureBias(ev, steps: 0)
     }
@@ -212,22 +216,22 @@ final class CameraController: NSObject, ObservableObject {
         setExposureBias(ExposureCompensation.stored(), steps: 0)
     }
 
-    /// Snaps `ev + steps` thirds to the grid and the device range, sets it on the device and stores it.
+    /// Snaps `ev + steps` thirds to the grid, stores it and hands it to the preview. The camera's
+    /// own exposure stays at ±0 (`exposeAtZeroBias`).
     private func setExposureBias(_ ev: Float, steps: Int) {
-        guard let device else { return }
-        let target = ExposureCompensation.stepped(
-            ev,
-            by: steps,
-            deviceRange: device.minExposureTargetBias...device.maxExposureTargetBias
-        )
+        let target = ExposureCompensation.stepped(ev, by: steps)
+        exposureBias = target
+        ExposureCompensation.store(target)
+        previewRenderer?.setExposureCompensation(Double(target))
+    }
+
+    /// The camera's auto exposure targets ±0 whatever the dial says (#65). Builds before #65 set
+    /// the dial's value here.
+    private func exposeAtZeroBias(_ device: AVCaptureDevice) {
         do {
-            try device.withLockedConfiguration {
-                $0.setExposureTargetBias(target, completionHandler: nil)
-            }
-            exposureBias = target
-            ExposureCompensation.store(target)
+            try device.withLockedConfiguration { $0.setExposureTargetBias(0, completionHandler: nil) }
         } catch {
-            status = "露出補正を変えられません: \(error.localizedDescription)"
+            status = "露出を合わせられません: \(error.localizedDescription)"
         }
     }
 
@@ -292,7 +296,7 @@ final class CameraController: NSObject, ObservableObject {
             connection.videoRotationAngle = angle
         }
         // photoQualityPrioritization must stay at its default: setting it on RAW settings throws.
-        var pending = PendingCapture(recipe: recipe, focalLength: focalLength)
+        var pending = PendingCapture(recipe: recipe, focalLength: focalLength, exposureCompensation: exposureBias)
         if AppPreferences.savePreviewFrame, let frame = previewRenderer?.latestFrame() {
             pending.previewFrame = Task.detached(priority: .utility) { frame.png() }
         }
@@ -351,13 +355,16 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
                 saveDNG: AppPreferences.saveDNG,
                 previewFramePNG: await pending.previewFrame?.value,
                 recipe: pending.recipe.recipe,
+                exposureCompensation: Double(pending.exposureCompensation),
                 focalLength: pending.focalLength
             )
             if saved.savedAnything {
                 ShotStore.shared.append(
                     ShotRecord(
                         date: Date(), heicAssetID: saved.heicAssetID, dngAssetID: saved.dngAssetID,
-                        recipeName: pending.recipe.name, recipe: pending.recipe.recipe, focalLength: pending.focalLength
+                        recipeName: pending.recipe.name, recipe: pending.recipe.recipe,
+                        focalLength: pending.focalLength,
+                        exposureCompensation: Double(pending.exposureCompensation)
                     ), thumbnailJPEG: saved.thumbnailJPEG)
             }
             self.status = "RAW \(rawDims.width)x\(rawDims.height)、\(raw.count / 1_000_000)MB。\(saved.message)"

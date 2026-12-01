@@ -39,15 +39,19 @@ def render(
     luts: dict[str, CubeLUT],
     input_space: RGBSpace = F_GAMUT,
     seed: int = 0,
+    exposure_compensation_ev: float = 0.0,
 ) -> np.ndarray:
     """Render a scene-linear (H, W, 3) image to display-referred code values.
+
+    `exposure_compensation_ev` is the capture-time exposure compensation. The camera is not
+    asked for it; it is a gain here on top of the recipe's brightness (#65).
 
     The official LUTs take F-Log2 / F-Gamut in and produce BT.709-gamma codes.
     They are passed through unchanged and treated as sRGB (docs/adr/0003).
     """
     x = np.asarray(linear, dtype=np.float64)
     x = x * wb_shift_gains(*recipe.wb_shift)
-    x = x * (2.0**recipe.exposure_ev)
+    x = x * (2.0 ** (recipe.exposure_ev + exposure_compensation_ev))
     if input_space is not F_GAMUT:
         x = apply_matrix(x, conversion_matrix(input_space, F_GAMUT))
     x = np.clip(x, 0.0, None)

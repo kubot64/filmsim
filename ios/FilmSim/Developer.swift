@@ -125,23 +125,27 @@ final class Developer {
     }
 
     /// Both screens pass the stored last-used recipe (`Recipe.storageKey`, #8).
-    func displayCGImage(rawData: Data, scaleFactor: Float = 1, recipe: Recipe, focalLength: FocalLength) async
-        -> DisplayImageResult
-    {
+    /// `exposureCompensation` is the shot's capture-time compensation in EV (`ShotRecord`).
+    func displayCGImage(
+        rawData: Data, scaleFactor: Float = 1, recipe: Recipe, exposureCompensation: Double = 0,
+        focalLength: FocalLength
+    ) async -> DisplayImageResult {
         guard let pipeline = await pipeline(for: recipe) else {
             return DisplayImageResult(image: nil, reason: setupFailure(for: recipe))
         }
         let box = RenderBox(
-            pipeline: pipeline, context: context, recipe: recipe, focalLength: focalLength,
-            rawData: rawData, scaleFactor: scaleFactor
+            pipeline: pipeline, context: context, recipe: recipe, exposureCompensation: exposureCompensation,
+            focalLength: focalLength, rawData: rawData, scaleFactor: scaleFactor
         )
         let image = await Task.detached(priority: .userInitiated) { box.cgImage() }.value
         return DisplayImageResult(image: image, reason: nil)
     }
 
     /// `previewFramePNG` (Debug, #65) is saved as its own asset, named like the DNG so the two pair up.
+    /// `exposureCompensation` is the shot's capture-time compensation in EV, applied as a gain.
     func developAndSave(
-        rawData: Data, saveDNG: Bool, previewFramePNG: Data? = nil, recipe: Recipe, focalLength: FocalLength
+        rawData: Data, saveDNG: Bool, previewFramePNG: Data? = nil, recipe: Recipe,
+        exposureCompensation: Double = 0, focalLength: FocalLength
     ) async -> DevelopSaveOutcome {
         guard await authorizeAdd() else { return DevelopSaveOutcome(result: .permissionDenied) }
         var heic: Data?
@@ -149,8 +153,8 @@ final class Developer {
         let pipeline = await pipeline(for: recipe)
         if let pipeline {
             let box = RenderBox(
-                pipeline: pipeline, context: context, recipe: recipe, focalLength: focalLength,
-                rawData: rawData, scaleFactor: 1
+                pipeline: pipeline, context: context, recipe: recipe, exposureCompensation: exposureCompensation,
+                focalLength: focalLength, rawData: rawData, scaleFactor: 1
             )
             (heic, thumbnail) = await Task.detached(priority: .userInitiated) { () -> (Data?, Data?) in
                 let heic = box.heic()
@@ -286,17 +290,19 @@ private final class RenderBox: @unchecked Sendable {
     let pipeline: Pipeline
     let context: CIContext
     let recipe: Recipe
+    let exposureCompensation: Double
     let focalLength: FocalLength
     let rawData: Data
     let scaleFactor: Float
 
     init(
-        pipeline: Pipeline, context: CIContext, recipe: Recipe, focalLength: FocalLength, rawData: Data,
-        scaleFactor: Float
+        pipeline: Pipeline, context: CIContext, recipe: Recipe, exposureCompensation: Double,
+        focalLength: FocalLength, rawData: Data, scaleFactor: Float
     ) {
         self.pipeline = pipeline
         self.context = context
         self.recipe = recipe
+        self.exposureCompensation = exposureCompensation
         self.focalLength = focalLength
         self.rawData = rawData
         self.scaleFactor = scaleFactor
@@ -319,7 +325,11 @@ private final class RenderBox: @unchecked Sendable {
         let props =
             [
                 kCGImageDestinationLossyCompressionQuality as String: 0.95,
-                kCGImagePropertyTIFFDictionary as String: [kCGImagePropertyTIFFSoftware as String: AppVersion.software]
+                kCGImagePropertyTIFFDictionary as String: [kCGImagePropertyTIFFSoftware as String: AppVersion.software],
+                // The dial's value. The DNG records ±0: the camera was not asked for it (#65).
+                kCGImagePropertyExifDictionary as String: [
+                    kCGImagePropertyExifExposureBiasValue as String: exposureCompensation
+                ]
             ] as CFDictionary
         CGImageDestinationAddImage(dest, cg, props)
         guard CGImageDestinationFinalize(dest) else { return nil }
@@ -353,7 +363,8 @@ private final class RenderBox: @unchecked Sendable {
         options.scaleFactor = scaleFactor
         options.focalLength = focalLength
         guard let linear = RawDeveloper.developLinear(rawData: rawData, options: options) else { return nil }
-        return pipeline.render(linear, recipe: recipe, grainPixelScale: Double(scaleFactor))
+        return pipeline.render(
+            linear, recipe: recipe, exposureCompensation: exposureCompensation, grainPixelScale: Double(scaleFactor))
     }
 
     private static let linearP3 = CGColorSpace(name: CGColorSpace.linearDisplayP3)!

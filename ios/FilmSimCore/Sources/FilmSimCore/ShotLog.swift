@@ -13,10 +13,13 @@ public struct ShotRecord: Codable, Equatable, Identifiable, Sendable {
     public var recipeName: String
     public var recipe: Recipe
     public var focalLength: FocalLength
+    /// Capture-time exposure compensation in EV, applied in development (`ExposureCompensation`).
+    /// 0 for shots from before #65, when the camera applied it and the DNG already holds it.
+    public var exposureCompensation: Double
 
     public init(
         id: UUID = UUID(), date: Date, heicAssetID: String?, dngAssetID: String?,
-        recipeName: String, recipe: Recipe, focalLength: FocalLength
+        recipeName: String, recipe: Recipe, focalLength: FocalLength, exposureCompensation: Double = 0
     ) {
         self.id = id
         self.date = date
@@ -25,6 +28,23 @@ public struct ShotRecord: Codable, Equatable, Identifiable, Sendable {
         self.recipeName = recipeName
         self.recipe = recipe
         self.focalLength = focalLength
+        self.exposureCompensation = exposureCompensation
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, date, heicAssetID, dngAssetID, recipeName, recipe, focalLength, exposureCompensation
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        date = try c.decode(Date.self, forKey: .date)
+        heicAssetID = try c.decodeIfPresent(String.self, forKey: .heicAssetID)
+        dngAssetID = try c.decodeIfPresent(String.self, forKey: .dngAssetID)
+        recipeName = try c.decode(String.self, forKey: .recipeName)
+        recipe = try c.decode(Recipe.self, forKey: .recipe)
+        focalLength = try c.decode(FocalLength.self, forKey: .focalLength)
+        exposureCompensation = try c.decodeIfPresent(Double.self, forKey: .exposureCompensation) ?? 0
     }
 }
 

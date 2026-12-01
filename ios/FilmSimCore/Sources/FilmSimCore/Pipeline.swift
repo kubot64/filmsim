@@ -44,13 +44,23 @@ public struct Pipeline {
         self.importedLUTs = importedLUTs
     }
 
+    /// Linear multipliers applied before the gamut matrix: the WB shift, the recipe's brightness
+    /// and the capture-time `exposureCompensation` (EV). Same as the gains in `render` in
+    /// research/filmsim/pipeline.py.
+    public static func inputGains(recipe: Recipe, exposureCompensation: Double) -> SIMD3<Double> {
+        recipe.wbGains * pow(2, recipe.exposureEV + exposureCompensation)
+    }
+
+    /// `exposureCompensation` is the shot's capture-time compensation in EV (`ExposureCompensation`).
     /// `grainPixelScale` multiplies the grain sigma. Pass the CIRAWFilter scale used for
     /// a preview so grain stays the same size relative to the frame.
-    public func render(_ linear: CIImage, recipe: Recipe, grainPixelScale: Double = 1) -> CIImage? {
+    public func render(
+        _ linear: CIImage, recipe: Recipe, exposureCompensation: Double = 0, grainPixelScale: Double = 1
+    ) -> CIImage? {
         guard let look = ResolvedLook.resolve(recipe, builtIn: luts, imported: importedLUTs) else { return nil }
         let lut = look.lut
 
-        let gains = recipe.wbGains * pow(2, recipe.exposureEV)
+        let gains = Self.inputGains(recipe: recipe, exposureCompensation: exposureCompensation)
         let m = RGBSpace.conversion(from: .displayP3, to: .fGamut)
         let c = ColorMatrixVectors.contributions(m, gains: gains)
         let matrixed = linear.applyingFilter("CIColorMatrix", parameters: c.ciColorMatrixParameters)

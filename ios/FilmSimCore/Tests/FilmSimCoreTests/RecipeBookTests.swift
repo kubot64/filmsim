@@ -492,6 +492,35 @@ final class ShotLogTests: XCTestCase {
         XCTAssertEqual(ShotLog.decoded(from: log.encoded), log)
     }
 
+    func testRoundTripKeepsTheExposureCompensation() {
+        var shot = ShotRecord(
+            date: Date(timeIntervalSince1970: 1_790_000_000), heicAssetID: "A", dngAssetID: nil,
+            recipeName: "x", recipe: Recipe(), focalLength: .mm35
+        )
+        XCTAssertEqual(shot.exposureCompensation, 0)
+        shot.exposureCompensation = -2
+        var log = ShotLog()
+        log.append(shot)
+        XCTAssertEqual(ShotLog.decoded(from: log.encoded).shots.first?.exposureCompensation, -2)
+    }
+
+    /// Shots saved before #65 have no compensation: the camera applied it, so the DNG already has it.
+    func testShotsFromBeforeTheCompensationFieldReadAsZero() throws {
+        var log = ShotLog()
+        log.append(
+            ShotRecord(
+                date: Date(timeIntervalSince1970: 0), heicAssetID: "A", dngAssetID: nil,
+                recipeName: "x", recipe: Recipe(), focalLength: .mm35))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: log.encoded) as? [String: Any])
+        var shots = try XCTUnwrap(json["shots"] as? [[String: Any]])
+        shots[0]["exposureCompensation"] = nil
+        json["shots"] = shots
+        let old = try JSONSerialization.data(withJSONObject: json)
+        let decoded = ShotLog.decoded(from: old)
+        XCTAssertEqual(decoded.shots.count, 1)
+        XCTAssertEqual(decoded.shots.first?.exposureCompensation, 0)
+    }
+
     func testNewestFirst() {
         var log = ShotLog()
         for i in 0..<3 {

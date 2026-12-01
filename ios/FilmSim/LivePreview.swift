@@ -26,6 +26,8 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
     private var frameExif: [String: Any]?
     private var pipeline: Pipeline?
     private var recipe = Recipe()
+    /// The dial's capture-time compensation in EV, applied like the develop step does (#65).
+    private var exposureCompensation = 0.0
     private var focalLength = FocalLength.stored()
     /// Drawn once per camera frame. The camera drops below 30fps when exposure reaches about 1/30s
     /// (a dark metering point), and a fixed 30fps redraw then repeats frames unevenly and judders.
@@ -54,6 +56,18 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
         let hasFrame = lock.withLock {
             self.pipeline = pipeline
             self.recipe = recipe
+            return frame != nil
+        }
+        if hasFrame {
+            DispatchQueue.main.async { [weak self] in
+                self?.view?.draw()
+            }
+        }
+    }
+
+    func setExposureCompensation(_ ev: Double) {
+        let hasFrame = lock.withLock {
+            exposureCompensation = ev
             return frame != nil
         }
         if hasFrame {
@@ -99,8 +113,8 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        let (frame, pipeline, recipe, focalLength) = lock.withLock {
-            (self.frame, self.pipeline, self.recipe, self.focalLength)
+        let (frame, pipeline, recipe, focalLength, compensation) = lock.withLock {
+            (self.frame, self.pipeline, self.recipe, self.focalLength, self.exposureCompensation)
         }
         let size = view.drawableSize
         guard let frame, size.width > 0, size.height > 0,
@@ -121,7 +135,10 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             mtlTextureProvider: { drawable.texture }
         )
         let grainScale = PreviewGeometry.grainPixelScale(previewSize: size, focalLength: focalLength)
-        if let pipeline, let looked = pipeline.render(image, recipe: recipe, grainPixelScale: grainScale) {
+        if let pipeline,
+            let looked = pipeline.render(
+                image, recipe: recipe, exposureCompensation: compensation, grainPixelScale: grainScale)
+        {
             image = looked
             destination.colorSpace = Self.linearP3
         } else {

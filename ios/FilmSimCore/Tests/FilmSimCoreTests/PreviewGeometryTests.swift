@@ -83,6 +83,46 @@ final class PreviewGeometryTests: XCTestCase {
         XCTAssertNil(PreviewGeometry.focusViewPoint(forTap: .zero, in: .zero, frameSize: CGSize(width: 72, height: 72)))
     }
 
+    // MARK: Preview grain scale
+
+    func testGrainPixelScaleMatchesPreviewRatio() {
+        let size = CGSize(width: 1290, height: 1935)
+        XCTAssertEqual(
+            PreviewGeometry.grainPixelScale(previewSize: size, focalLength: .mm24),
+            1935.0 / PreviewGeometry.referenceSensorWidth,
+            accuracy: 1e-9
+        )
+        XCTAssertEqual(
+            PreviewGeometry.grainPixelScale(previewSize: size, focalLength: .mm28),
+            1935.0 / (PreviewGeometry.referenceSensorWidth * (24.0 / 28.0)),
+            accuracy: 1e-9
+        )
+        XCTAssertEqual(
+            PreviewGeometry.grainPixelScale(previewSize: size, focalLength: .mm35),
+            1935.0 / (PreviewGeometry.referenceSensorWidth * (24.0 / 35.0)),
+            accuracy: 1e-9
+        )
+    }
+
+    func testGrainPixelScaleClampsAndHandlesDegenerateSizes() {
+        XCTAssertEqual(PreviewGeometry.grainPixelScale(previewSize: .zero, focalLength: .mm35), 1)
+        XCTAssertEqual(
+            PreviewGeometry.grainPixelScale(previewSize: CGSize(width: -10, height: 100), focalLength: .mm35), 1)
+        XCTAssertEqual(
+            PreviewGeometry.grainPixelScale(previewSize: CGSize(width: 4000, height: 6000), focalLength: .mm24),
+            1
+        )
+        let screen = CGSize(width: 1179, height: 1768)
+        XCTAssertLessThan(
+            PreviewGeometry.grainPixelScale(previewSize: screen, focalLength: .mm24),
+            PreviewGeometry.grainPixelScale(previewSize: screen, focalLength: .mm28)
+        )
+        XCTAssertLessThan(
+            PreviewGeometry.grainPixelScale(previewSize: screen, focalLength: .mm28),
+            PreviewGeometry.grainPixelScale(previewSize: screen, focalLength: .mm35)
+        )
+    }
+
     private func assertPoint(_ a: CGPoint, _ b: CGPoint, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(a.x, b.x, accuracy: 1e-9, file: file, line: line)
         XCTAssertEqual(a.y, b.y, accuracy: 1e-9, file: file, line: line)

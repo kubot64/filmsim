@@ -51,7 +51,8 @@ public struct RecipeBook: Codable, Equatable, Sendable {
 
     /// The book stored in `data`, or a fresh one (migrating `last`) when nothing decodes.
     public static func decoded(from data: Data, migrating last: Recipe? = nil) -> RecipeBook {
-        if let book = try? JSONDecoder().decode(RecipeBook.self, from: data), !book.recipes.isEmpty {
+        if var book = try? JSONDecoder().decode(RecipeBook.self, from: data), !book.recipes.isEmpty {
+            book.ensureVisibleSelection()
             return book
         }
         return initial(migrating: last)
@@ -64,14 +65,73 @@ public struct RecipeBook: Codable, Equatable, Sendable {
     /// The recipes the strip shows.
     public var visible: [SavedRecipe] { recipes.filter { !$0.isHidden } }
 
+    /// Recipes hidden from the camera's strip.
+    public var hidden: [SavedRecipe] { recipes.filter(\.isHidden) }
+
     /// The recipe in use. Falls back to the first visible one if the selection went missing.
     public var selected: SavedRecipe {
-        recipes.first { $0.id == selectedID } ?? visible.first ?? recipes[0]
+        recipes.first { $0.id == selectedID && !$0.isHidden } ?? visible.first ?? recipes[0]
     }
 
     public mutating func select(_ id: UUID) {
-        guard recipes.contains(where: { $0.id == id }) else { return }
+        guard recipes.contains(where: { $0.id == id && !$0.isHidden }) else { return }
         selectedID = id
+    }
+
+    /// Whether `id` can be hidden from the strip. At least one recipe stays visible.
+    public func canHide(_ id: UUID) -> Bool {
+        recipes.contains { $0.id == id && !$0.isHidden } && visible.count > 1
+    }
+
+    /// Renames a recipe. Blank names and unknown ids are ignored.
+    public mutating func rename(_ id: UUID, to newName: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let i = recipes.firstIndex(where: { $0.id == id }) else { return }
+        recipes[i].name = trimmed
+    }
+
+    /// Duplicates `id` right after it, gives the copy a unique name, selects it, and returns its id.
+    /// The copy is the user's recipe (`createdForLUT` is nil), even when duplicating a LUT's recipe.
+    @discardableResult
+    public mutating func duplicate(_ id: UUID) -> UUID? {
+        guard let i = recipes.firstIndex(where: { $0.id == id }) else { return nil }
+        let source = recipes[i]
+        let name = Self.uniqueCopyName(for: source.name, existing: Set(recipes.map(\.name)))
+        let copy = SavedRecipe(name: name, recipe: source.recipe, isHidden: false, createdForLUT: nil)
+        recipes.insert(copy, at: i + 1)
+        selectedID = copy.id
+        return copy.id
+    }
+
+    /// Shows or hides a recipe on the camera's strip. At least one recipe stays visible; hiding the
+    /// last visible one is ignored. Hiding the selected recipe moves selection to the next visible
+    /// recipe, or the previous one if it was last.
+    public mutating func setHidden(_ id: UUID, _ hidden: Bool) {
+        guard let i = recipes.firstIndex(where: { $0.id == id }), recipes[i].isHidden != hidden else { return }
+        if hidden {
+            guard canHide(id) else { return }
+            recipes[i].isHidden = true
+            if selectedID == id {
+                if let next = recipes[(i + 1)...].first(where: { !$0.isHidden }) {
+                    selectedID = next.id
+                } else if let prev = recipes[..<i].last(where: { !$0.isHidden }) {
+                    selectedID = prev.id
+                }
+            }
+        } else {
+            recipes[i].isHidden = false
+        }
+    }
+
+    /// Reorders the visible recipes (`book.visible` indices, as `List.onMove` gives).
+    /// Hidden recipes stay at their positions in `recipes`.
+    public mutating func moveVisible(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let visibleIndices = recipes.indices.filter { !recipes[$0].isHidden }
+        let currentVisible = visibleIndices.map { recipes[$0] }
+        guard let reordered = Self.moved(currentVisible, fromOffsets: source, toOffset: destination) else { return }
+        for (slot, movedRecipe) in zip(visibleIndices, reordered) {
+            recipes[slot] = movedRecipe
+        }
     }
 
     /// Replaces the settings of the recipe in use, keeping its name. A recipe made for a LUT that
@@ -85,7 +145,8 @@ public struct RecipeBook: Codable, Equatable, Sendable {
         }
     }
 
-    /// A plain recipe for an imported LUT, unless one was already made for it or already uses it.
+    /// A plain recipe for an imported LUT, unless one was already made for it or already uses it
+    /// (even if hidden: hiding a LUT's recipes is the user's choice, so launch does not add it again).
     public mutating func addImportedLUT(named lutName: String, displayName: String) {
         guard !recipes.contains(where: { $0.createdForLUT == lutName || $0.recipe.importedLUT == lutName }) else {
             return
@@ -141,9 +202,54 @@ public struct RecipeBook: Codable, Equatable, Sendable {
             }
         }
         if recipes.isEmpty { self = .initial(available: available) }
-        if !recipes.contains(where: { $0.id == selectedID }) {
-            selectedID = (visible.first ?? recipes[0]).id
+        ensureVisibleSelection()
+    }
+
+    private mutating func ensureVisibleSelection() {
+        if visible.isEmpty, !recipes.isEmpty {
+            recipes[0].isHidden = false
         }
+        if !visible.contains(where: { $0.id == selectedID }), let first = visible.first {
+            selectedID = first.id
+        }
+    }
+
+    private static func uniqueCopyName(for name: String, existing: Set<String>) -> String {
+        let copyTag = " コピー"
+        var base = name
+        if base.hasSuffix(copyTag) {
+            let prefix = String(base.dropLast(copyTag.count))
+            if !prefix.isEmpty { base = prefix }
+        } else if let range = base.range(of: copyTag, options: .backwards) {
+            let tail = base[range.upperBound...]
+            if tail.count >= 2, tail.first == " ",
+                tail.dropFirst().allSatisfy({ $0.isASCII && $0.isNumber })
+            {
+                let prefix = String(base[..<range.lowerBound])
+                if !prefix.isEmpty { base = prefix }
+            }
+        }
+        let first = "\(base)\(copyTag)"
+        if !existing.contains(first) { return first }
+        var n = 2
+        while existing.contains("\(first) \(n)") { n += 1 }
+        return "\(first) \(n)"
+    }
+
+    private static func moved<T>(_ array: [T], fromOffsets source: IndexSet, toOffset destination: Int) -> [T]? {
+        guard (0...array.count).contains(destination),
+            source.allSatisfy({ (0..<array.count).contains($0) })
+        else { return nil }
+        if source.isEmpty { return array }
+        let moving = source.sorted().map { array[$0] }
+        let removedBefore = source.filter { $0 < destination }.count
+        var result: [T] = []
+        result.reserveCapacity(array.count)
+        for (index, element) in array.enumerated() where !source.contains(index) {
+            result.append(element)
+        }
+        result.insert(contentsOf: moving, at: destination - removedBefore)
+        return result
     }
 
     private static func plain(_ simulation: FilmSimulation) -> Recipe {

@@ -106,29 +106,49 @@ final class InvariantTests: XCTestCase {
     // MARK: - RecipeBook
 
     /// INV-BOOK-1: whatever the user did to the saved recipes (import, rename and delete LUTs,
-    /// change and select recipes, in any order), the book reads back with the same recipes, names,
-    /// order and selection.
+    /// change, rename, duplicate, hide/unhide, reorder and select recipes, in any order), the book
+    /// reads back with the same recipes, names, order and selection.
     func testAnyRecipeBookSurvivesSaving() {
         var rng = SplitMix64(seed: 5)
         let luts = ["Kodak", "FLog2_to_ETERNA", "夕方 の 色", #"quote " and \ slash"#]
+        let names = ["", "   ", "夜", " お気に入り ", "ナチュラル コピー"]
         for seed in 0..<cases {
             var book = RecipeBook.initial(migrating: Bool.random(using: &rng) ? randomRecipe(&rng) : nil)
             var steps: [String] = []
             for _ in 0..<Int.random(in: 0...12, using: &rng) {
                 let lut = luts.randomElement(using: &rng)!
-                switch Int.random(in: 0..<5, using: &rng) {
+                switch Int.random(in: 0..<9, using: &rng) {
                 case 0:
                     book.addImportedLUT(named: lut, displayName: "\(lut) \(seed)")
                     steps.append("add \(lut)")
                 case 1:
                     book.renameImportedLUT(named: lut, from: "\(lut) \(seed)", to: "renamed \(lut)")
-                    steps.append("rename \(lut)")
+                    steps.append("renameLUT \(lut)")
                 case 2:
                     book.removeImportedLUT(named: lut, available: FilmSimulation.allCases)
                     steps.append("remove \(lut)")
                 case 3:
                     book.updateSelected(randomRecipe(&rng))
                     steps.append("update")
+                case 4:
+                    let id = book.recipes.randomElement(using: &rng)!.id
+                    let name = names.randomElement(using: &rng)!
+                    book.rename(id, to: name)
+                    steps.append("rename \(name)")
+                case 5:
+                    let id = book.recipes.randomElement(using: &rng)!.id
+                    book.duplicate(id)
+                    steps.append("duplicate")
+                case 6:
+                    let id = book.recipes.randomElement(using: &rng)!.id
+                    let hide = Bool.random(using: &rng)
+                    book.setHidden(id, hide)
+                    steps.append("hide \(hide)")
+                case 7 where !book.visible.isEmpty:
+                    let src = Int.random(in: 0..<book.visible.count, using: &rng)
+                    let dst = Int.random(in: 0...book.visible.count, using: &rng)
+                    book.moveVisible(fromOffsets: IndexSet(integer: src), toOffset: dst)
+                    steps.append("move \(src)->\(dst)")
                 default:
                     book.select(book.recipes.randomElement(using: &rng)!.id)
                     steps.append("select")
@@ -142,24 +162,26 @@ final class InvariantTests: XCTestCase {
     }
 
     /// INV-BOOK-2: whatever the user did to the saved recipes, after the next launch every imported
-    /// LUT has a recipe that uses it, so it can be chosen from the camera's strip (#88).
+    /// LUT has a recipe that uses it (#88). Hidden recipes still satisfy this rule: hiding a LUT's
+    /// recipes is the user's choice, so launch does not add a duplicate recipe.
     func testEveryImportedLUTHasARecipeAfterLaunch() {
         var rng = SplitMix64(seed: 7)
         let luts = ["Kodak", "Agfa", "夕方 の 色"]
+        let names = ["", "別名", " 夕方 "]
         for seed in 0..<cases {
             var book = RecipeBook.initial()
             var imported: [String] = []
             var steps: [String] = []
             for _ in 0..<Int.random(in: 0...12, using: &rng) {
                 let lut = luts.randomElement(using: &rng)!
-                switch Int.random(in: 0..<5, using: &rng) {
+                switch Int.random(in: 0..<9, using: &rng) {
                 case 0:
                     book.addImportedLUT(named: lut, displayName: lut)
                     if !imported.contains(lut) { imported.append(lut) }
                     steps.append("add \(lut)")
                 case 1:
                     book.renameImportedLUT(named: lut, from: lut, to: "renamed \(lut)")
-                    steps.append("rename \(lut)")
+                    steps.append("renameLUT \(lut)")
                 case 2:
                     book.removeImportedLUT(named: lut, available: FilmSimulation.allCases)
                     imported.removeAll { $0 == lut }
@@ -175,6 +197,25 @@ final class InvariantTests: XCTestCase {
                     }
                     book.updateSelected(recipe)
                     steps.append("update \(recipe.importedLUT ?? "built-in")")
+                case 4:
+                    let id = book.recipes.randomElement(using: &rng)!.id
+                    let name = names.randomElement(using: &rng)!
+                    book.rename(id, to: name)
+                    steps.append("rename \(name)")
+                case 5:
+                    let id = book.recipes.randomElement(using: &rng)!.id
+                    book.duplicate(id)
+                    steps.append("duplicate")
+                case 6:
+                    let id = book.recipes.randomElement(using: &rng)!.id
+                    let hide = Bool.random(using: &rng)
+                    book.setHidden(id, hide)
+                    steps.append("hide \(hide)")
+                case 7 where !book.visible.isEmpty:
+                    let src = Int.random(in: 0..<book.visible.count, using: &rng)
+                    let dst = Int.random(in: 0...book.visible.count, using: &rng)
+                    book.moveVisible(fromOffsets: IndexSet(integer: src), toOffset: dst)
+                    steps.append("move \(src)->\(dst)")
                 default:
                     book.select(book.recipes.randomElement(using: &rng)!.id)
                     steps.append("select")
@@ -196,13 +237,14 @@ final class InvariantTests: XCTestCase {
         var rng = SplitMix64(seed: 8)
         let luts = ["Kodak", "FLog2_to_PROVIA"]
         let builds: [[FilmSimulation]] = [FilmSimulation.allCases, [.portra400vc]]
+        let names = ["", "別名", " お気に入り "]
         for seed in 0..<cases {
             let available = builds.randomElement(using: &rng)!
             var book = RecipeBook.initial(migrating: Bool.random(using: &rng) ? randomRecipe(&rng) : nil)
             var steps: [String] = ["available \(available)"]
             for _ in 0..<Int.random(in: 0...12, using: &rng) {
                 let lut = luts.randomElement(using: &rng)!
-                switch Int.random(in: 0..<5, using: &rng) {
+                switch Int.random(in: 0..<9, using: &rng) {
                 case 0:
                     book.addImportedLUT(named: lut, displayName: lut)
                     steps.append("add \(lut)")
@@ -215,6 +257,25 @@ final class InvariantTests: XCTestCase {
                 case 3:
                     book.moveOffMissingLooks(available: available)
                     steps.append("launch")
+                case 4:
+                    let id = book.recipes.randomElement(using: &rng)!.id
+                    let name = names.randomElement(using: &rng)!
+                    book.rename(id, to: name)
+                    steps.append("rename \(name)")
+                case 5:
+                    let id = book.recipes.randomElement(using: &rng)!.id
+                    book.duplicate(id)
+                    steps.append("duplicate")
+                case 6:
+                    let id = book.recipes.randomElement(using: &rng)!.id
+                    let hide = Bool.random(using: &rng)
+                    book.setHidden(id, hide)
+                    steps.append("hide \(hide)")
+                case 7 where !book.visible.isEmpty:
+                    let src = Int.random(in: 0..<book.visible.count, using: &rng)
+                    let dst = Int.random(in: 0...book.visible.count, using: &rng)
+                    book.moveVisible(fromOffsets: IndexSet(integer: src), toOffset: dst)
+                    steps.append("move \(src)->\(dst)")
                 default:
                     book.select(book.recipes.randomElement(using: &rng)!.id)
                     steps.append("select")
@@ -238,6 +299,88 @@ final class InvariantTests: XCTestCase {
             }
             XCTAssertTrue(book.recipes.contains { $0.id == book.selectedID }, "case \(seed): \(steps)")
             XCTAssertFalse(book.visible.isEmpty, "case \(seed): \(steps)")
+        }
+    }
+
+    /// INV-BOOK-4: at every step of any edit sequence, the book has at least one visible recipe,
+    /// `selectedID` points to a visible recipe, every recipe has a non-blank name, and reordering
+    /// visible recipes never drops, duplicates or unhides/hides any recipe.
+    func testVisibleAndSelectedInvariantsAlwaysHold() {
+        var rng = SplitMix64(seed: 9)
+        let luts = ["Kodak", "FLog2_to_PROVIA"]
+        let builds: [[FilmSimulation]] = [FilmSimulation.allCases, [.portra400vc]]
+        let names = ["", "   ", "\n", "夜", " お気に入り ", "Portra 400"]
+        for seed in 0..<cases {
+            let available = builds.randomElement(using: &rng)!
+            var book = RecipeBook.initial(
+                available: available, migrating: Bool.random(using: &rng) ? randomRecipe(&rng) : nil)
+            var steps: [String] = ["available \(available)"]
+            assertBookInvariants(book, context: "case \(seed) init: \(steps)")
+
+            for _ in 0..<Int.random(in: 1...15, using: &rng) {
+                let lut = luts.randomElement(using: &rng)!
+                let targetID = book.recipes.randomElement(using: &rng)!.id
+                switch Int.random(in: 0..<10, using: &rng) {
+                case 0:
+                    book.addImportedLUT(named: lut, displayName: lut)
+                    steps.append("add \(lut)")
+                case 1:
+                    book.renameImportedLUT(named: lut, from: lut, to: "renamed \(lut)")
+                    steps.append("renameLUT \(lut)")
+                case 2:
+                    book.removeImportedLUT(named: lut, available: available)
+                    steps.append("remove \(lut)")
+                case 3:
+                    book.moveOffMissingLooks(available: available)
+                    steps.append("launch")
+                case 4:
+                    book.updateSelected(randomRecipe(&rng))
+                    steps.append("update")
+                case 5:
+                    let name = names.randomElement(using: &rng)!
+                    book.rename(targetID, to: name)
+                    steps.append("rename \(name)")
+                case 6:
+                    book.duplicate(targetID)
+                    steps.append("duplicate")
+                case 7:
+                    let hide = Bool.random(using: &rng)
+                    book.setHidden(targetID, hide)
+                    steps.append("hide \(hide)")
+                case 8 where !book.visible.isEmpty:
+                    let beforeIDs = Set(book.recipes.map(\.id))
+                    let beforeHidden = Set(book.hidden.map(\.id))
+                    let src = Int.random(in: 0..<book.visible.count, using: &rng)
+                    let dst = Int.random(in: 0...book.visible.count, using: &rng)
+                    book.moveVisible(fromOffsets: IndexSet(integer: src), toOffset: dst)
+                    steps.append("move \(src)->\(dst)")
+                    XCTAssertEqual(Set(book.recipes.map(\.id)), beforeIDs, "case \(seed): \(steps)")
+                    XCTAssertEqual(Set(book.hidden.map(\.id)), beforeHidden, "case \(seed): \(steps)")
+                default:
+                    book.select(targetID)
+                    steps.append("select")
+                }
+                assertBookInvariants(book, context: "case \(seed): \(steps)")
+            }
+            let decoded = RecipeBook.decoded(from: book.encoded)
+            assertBookInvariants(decoded, context: "case \(seed) decoded: \(steps)")
+        }
+    }
+
+    private func assertBookInvariants(
+        _ book: RecipeBook, context: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertFalse(book.recipes.isEmpty, context, file: file, line: line)
+        XCTAssertFalse(book.visible.isEmpty, context, file: file, line: line)
+        XCTAssertFalse(book.selected.isHidden, context, file: file, line: line)
+        XCTAssertEqual(book.selectedID, book.selected.id, context, file: file, line: line)
+        XCTAssertTrue(book.visible.contains { $0.id == book.selectedID }, context, file: file, line: line)
+        for saved in book.recipes {
+            XCTAssertFalse(
+                saved.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                "\(context) empty name on \(saved.id)",
+                file: file, line: line
+            )
         }
     }
 

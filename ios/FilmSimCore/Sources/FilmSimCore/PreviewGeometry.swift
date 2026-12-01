@@ -11,6 +11,19 @@ import CoreImage
 public enum PreviewGeometry {
     /// 4:3 sensor, used until the active format's aspect is known.
     public static let defaultSensorAspect = 4.0 / 3.0
+    /// Width of the 12MP Bayer RAW sensor in pixels (ADR 0002), used to scale live-preview grain
+    /// so grain size looks similar to the full-size developed photo.
+    public static let referenceSensorWidth = 4032.0
+
+    /// Grain `pixelScale` for a live preview of `size` pixels at `focalLength`.
+    /// Mirrors how `Developer` passes `scaleFactor` for reduced-size renders. Capped at 1: a preview
+    /// larger than the photo still draws grain at full size.
+    public static func grainPixelScale(previewSize size: CGSize, focalLength: FocalLength) -> Double {
+        let previewLongSide = max(Double(size.width), Double(size.height))
+        let photoLongSide = referenceSensorWidth * SensorCrop.widthFraction(focalLength)
+        guard size.width > 0, size.height > 0, previewLongSide > 0, photoLongSide > 0 else { return 1 }
+        return min(previewLongSide / photoLongSide, 1)
+    }
 
     /// Normalized crop in the sensor-native frame. `sensorAspect` is the unrotated width/height.
     public static func crop(sensorAspect: Double, focalLength: FocalLength) -> CGRect {

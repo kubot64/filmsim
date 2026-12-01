@@ -308,6 +308,174 @@ final class RecipeBookTests: XCTestCase {
         XCTAssertEqual(book.recipes.count, 1)
         XCTAssertNil(book.recipes[0].createdForLUT)
     }
+
+    // MARK: - Editing: rename, duplicate, hide, reorder (#58)
+
+    func testRenameTrimsWhitespaceAndIgnoresBlankOrUnknown() {
+        var book = RecipeBook.initial()
+        let firstID = book.recipes[0].id
+        book.rename(firstID, to: "  散歩用\n ")
+        XCTAssertEqual(book.recipes[0].name, "散歩用")
+
+        book.rename(firstID, to: "   \t\n")
+        XCTAssertEqual(book.recipes[0].name, "散歩用")
+
+        let before = book
+        book.rename(UUID(), to: "別名")
+        XCTAssertEqual(book, before)
+    }
+
+    func testUserRenamedLUTRecipeStopsFollowingLUTRenames() {
+        var book = RecipeBook.initial()
+        book.addImportedLUT(named: "Kodak", displayName: "Kodak")
+        let lutID = book.recipes.last!.id
+        book.rename(lutID, to: "マイコダック")
+        book.renameImportedLUT(named: "Kodak", from: "Kodak", to: "コダック")
+        XCTAssertEqual(book.recipes.last?.name, "マイコダック")
+    }
+
+    func testRenamedBuiltInRecipeSurvivesMoveOffMissingLooks() {
+        var book = RecipeBook.initial()
+        let proviaID = book.recipes[0].id
+        book.rename(proviaID, to: "お気に入り")
+        book.moveOffMissingLooks(available: [.portra400vc])
+        let kept = book.recipes.first { $0.id == proviaID }
+        XCTAssertEqual(kept?.name, "お気に入り")
+        XCTAssertEqual(kept?.recipe.filmSimulation, .portra400vc)
+    }
+
+    func testDuplicateInsertsAfterSourceSelectsCopyAndMakesUniqueNames() {
+        var book = RecipeBook.initial()
+        let sourceID = book.recipes[0].id
+        let copy1 = book.duplicate(sourceID)
+        XCTAssertNotNil(copy1)
+        XCTAssertEqual(book.recipes.map(\.name), ["ナチュラル", "ナチュラル コピー", "ネガフィルム", "アメリカ"])
+        XCTAssertEqual(book.selectedID, copy1)
+
+        // Duplicating the source again increments the copy number.
+        let copy2 = book.duplicate(sourceID)
+        XCTAssertNotNil(copy2)
+        XCTAssertEqual(book.recipes[1].id, copy2)
+        XCTAssertEqual(book.recipes[1].name, "ナチュラル コピー 2")
+
+        // Duplicating a copy strips only the copy suffix, not unrelated numbers.
+        let copy3 = book.duplicate(copy2!)
+        XCTAssertNotNil(copy3)
+        XCTAssertEqual(book.recipes[2].id, copy3)
+        XCTAssertEqual(book.recipes[2].name, "ナチュラル コピー 3")
+
+        book.rename(sourceID, to: "Portra 400")
+        let portraCopy = book.duplicate(sourceID)
+        XCTAssertEqual(book.recipes.first { $0.id == portraCopy }?.name, "Portra 400 コピー")
+
+        XCTAssertNil(book.duplicate(UUID()))
+    }
+
+    func testDuplicatingALUTRecipeCreatesIndependentUserRecipe() {
+        var book = RecipeBook.initial()
+        book.addImportedLUT(named: "Kodak", displayName: "Kodak")
+        let lutID = book.recipes.last!.id
+        book.setHidden(lutID, true)
+
+        let copyID = book.duplicate(lutID)!
+        let copy = book.recipes.first { $0.id == copyID }!
+        XCTAssertFalse(copy.isHidden)
+        XCTAssertNil(copy.createdForLUT)
+        XCTAssertEqual(copy.recipe.importedLUT, "Kodak")
+
+        book.removeImportedLUT(named: "Kodak", available: FilmSimulation.allCases)
+        XCTAssertFalse(book.recipes.contains { $0.id == lutID })
+        let kept = book.recipes.first { $0.id == copyID }
+        XCTAssertNotNil(kept)
+        XCTAssertNil(kept?.recipe.importedLUT)
+    }
+
+    func testHideAndUnhideAndCannotHideLastVisibleRecipe() {
+        var book = RecipeBook.initial()
+        let ids = book.recipes.map(\.id)
+        XCTAssertTrue(book.canHide(ids[0]))
+
+        // Hiding the selected first recipe moves selection to the next visible one.
+        book.setHidden(ids[0], true)
+        XCTAssertEqual(book.selectedID, ids[1])
+        XCTAssertEqual(book.visible.map(\.id), [ids[1], ids[2]])
+        XCTAssertEqual(book.hidden.map(\.id), [ids[0]])
+
+        // Hiding the last visible in strip order moves selection to the previous visible one.
+        book.select(ids[2])
+        book.setHidden(ids[2], true)
+        XCTAssertEqual(book.selectedID, ids[1])
+        XCTAssertEqual(book.visible.map(\.id), [ids[1]])
+
+        // The last remaining visible recipe cannot be hidden.
+        XCTAssertFalse(book.canHide(ids[1]))
+        book.setHidden(ids[1], true)
+        XCTAssertFalse(book.recipes[1].isHidden)
+
+        // Selecting a hidden recipe is ignored; unhiding allows selecting it again.
+        book.select(ids[0])
+        XCTAssertEqual(book.selectedID, ids[1])
+        book.setHidden(ids[0], false)
+        book.select(ids[0])
+        XCTAssertEqual(book.selectedID, ids[0])
+    }
+
+    func testHiddenLUTRecipeIsNotRecreatedAtLaunch() {
+        var book = RecipeBook.initial()
+        book.addImportedLUT(named: "Kodak", displayName: "Kodak")
+        let lutID = book.recipes.last!.id
+        book.setHidden(lutID, true)
+        book.addMissingImportedLUTs([("Kodak", "Kodak")])
+        XCTAssertEqual(book.recipes.filter { $0.recipe.importedLUT == "Kodak" }.count, 1)
+        XCTAssertTrue(book.recipes.first { $0.id == lutID }!.isHidden)
+    }
+
+    func testEnsureVisibleSelectionOnDecodeAndMissingLookRemoval() throws {
+        let id1 = UUID()
+        let id2 = UUID()
+        let allHiddenJSON =
+            #"{"recipes":[{"id":"\#(id1)","name":"a","isHidden":true,"recipe":{"filmSimulation":"provia","exposureEV":0,"wbShiftR":0,"wbShiftB":0,"highlight":0,"shadow":0,"grainStrength":"off","grainSize":"small"}},{"id":"\#(id2)","name":"b","isHidden":true,"recipe":{"filmSimulation":"portra400vc","exposureEV":0,"wbShiftR":0,"wbShiftB":0,"highlight":0,"shadow":0,"grainStrength":"off","grainSize":"small"}}],"selectedID":"\#(id2)"}"#
+        let decoded = RecipeBook.decoded(from: Data(allHiddenJSON.utf8))
+        XCTAssertFalse(decoded.visible.isEmpty)
+        XCTAssertEqual(decoded.selectedID, id1)
+        XCTAssertFalse(decoded.selected.isHidden)
+
+        // When only plain missing-look recipes are visible and get removed, a remaining hidden
+        // recipe becomes visible and selected.
+        var book = RecipeBook.initial()
+        book.setHidden(book.recipes[2].id, true)  // portra400vc hidden
+        book.moveOffMissingLooks(available: [.portra400vc])
+        XCTAssertEqual(book.recipes.count, 1)
+        XCTAssertFalse(book.recipes[0].isHidden)
+        XCTAssertEqual(book.selectedID, book.recipes[0].id)
+    }
+
+    func testMoveVisibleReordersStripAndKeepsHiddenInPlace() {
+        var book = RecipeBook.initial()
+        book.addImportedLUT(named: "Kodak", displayName: "Kodak")
+        // [0: ナチュラル, 1: ネガフィルム(hidden), 2: アメリカ, 3: Kodak]
+        let ids = book.recipes.map(\.id)
+        book.setHidden(ids[1], true)
+
+        // Move visible index 2 (Kodak) to start (destination 0).
+        book.moveVisible(fromOffsets: IndexSet(integer: 2), toOffset: 0)
+        XCTAssertEqual(book.recipes.map(\.id), [ids[3], ids[1], ids[0], ids[2]])
+        XCTAssertTrue(book.recipes[1].isHidden)
+
+        // Move visible index 0 (Kodak) to end (destination 3).
+        book.moveVisible(fromOffsets: IndexSet(integer: 0), toOffset: 3)
+        XCTAssertEqual(book.recipes.map(\.id), [ids[0], ids[1], ids[2], ids[3]])
+
+        // Move visible index 0 (ナチュラル) to middle (destination 2 -> between アメリカ and Kodak).
+        book.moveVisible(fromOffsets: IndexSet(integer: 0), toOffset: 2)
+        XCTAssertEqual(book.recipes.map(\.id), [ids[2], ids[1], ids[0], ids[3]])
+
+        // Out-of-bounds moves are ignored.
+        let before = book
+        book.moveVisible(fromOffsets: IndexSet(integer: 5), toOffset: 0)
+        book.moveVisible(fromOffsets: IndexSet(integer: 0), toOffset: 10)
+        XCTAssertEqual(book, before)
+    }
 }
 
 final class ShotLogTests: XCTestCase {

@@ -15,6 +15,7 @@ struct CameraView: View {
     @AppStorage(AppPreferences.showStatusKey) private var showStatus = false
     @State private var showsSettings = false
     @State private var showsReview = false
+    @State private var showsRecipeEditor = false
     @State private var shownNotice: CameraController.Notice?
     /// The recipe strip's place shows the exposure dial (#56) while this is set.
     @State private var adjustingExposure = false
@@ -36,7 +37,7 @@ struct CameraView: View {
                 controlRotation: rotation,
                 shutterFlash: camera.shutterFlash,
                 focusSettled: camera.focusSettled,
-                hardwareShutterEnabled: camera.isReady && !showsSettings && !showsReview,
+                hardwareShutterEnabled: camera.isReady && !showsSettings && !showsReview && !showsRecipeEditor,
                 onFocus: { point, lock in
                     camera.focusAndExpose(atView: point, lock: lock)
                 },
@@ -47,6 +48,8 @@ struct CameraView: View {
             .aspectRatio(2.0 / 3.0, contentMode: .fit)
             VStack(spacing: 0) {
                 topBar
+                    .opacity(showsRecipeEditor ? 0 : 1)
+                    .allowsHitTesting(!showsRecipeEditor)
                 if let shownNotice { noticeView(shownNotice.text) }
                 Spacer(minLength: 0)
                 if showStatus {
@@ -61,6 +64,7 @@ struct CameraView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: rotation)
+        .sensoryFeedback(.impact(weight: .medium), trigger: showsRecipeEditor) { _, isPresented in isPresented }
         .sheet(isPresented: $showsSettings, onDismiss: camera.applyStoredSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showsReview) { ReviewView() }
         .task { await camera.start() }
@@ -124,8 +128,11 @@ struct CameraView: View {
                 }
                 .transition(.opacity)
             } else {
-                RecipeStrip(recipes: recipes.book.visible, selection: recipes.selection, rotation: rotation)
-                    .transition(.opacity)
+                RecipeStrip(recipes: recipes.book.visible, selection: recipes.selection, rotation: rotation) { id in
+                    recipes.select(id)
+                    showsRecipeEditor = true
+                }
+                .transition(.opacity)
             }
             HStack {
                 thumbnail
@@ -142,6 +149,12 @@ struct CameraView: View {
         .background(.black.opacity(0.35))
         .contentShape(Rectangle())
         .onTapGesture {}
+        .sheet(isPresented: $showsRecipeEditor) {
+            RecipeEditSheet()
+                .presentationDetents([.medium, .large])
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+                .presentationDragIndicator(.visible)
+        }
     }
 
     private var focalLengthButtons: some View {
@@ -231,12 +244,13 @@ struct CameraView: View {
 }
 
 /// The saved recipes in a row that scrolls sideways; the one in the middle is the one in use.
-/// Tapping a name scrolls it to the middle. Held sideways, each name turns to read upright and
-/// the row gets taller to fit it.
+/// Tapping a name scrolls it to the middle; long-pressing opens the edit sheet (#58). Held sideways,
+/// each name turns to read upright and the row gets taller to fit it.
 private struct RecipeStrip: View {
     let recipes: [SavedRecipe]
     @Binding var selection: UUID
     let rotation: Double
+    let onEdit: (UUID) -> Void
     @State private var centred: UUID?
 
     var body: some View {
@@ -257,8 +271,11 @@ private struct RecipeStrip: View {
                             .frame(width: item.width, height: item.height)
                             .contentShape(Rectangle())
                             .onTapGesture { withAnimation { centred = recipe.id } }
+                            .onLongPressGesture { onEdit(recipe.id) }
                             .id(recipe.id)
                             .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityHint("長押しで編集")
+                            .accessibilityAction(named: "編集") { onEdit(recipe.id) }
                     }
                 }
                 .scrollTargetLayout()
@@ -274,6 +291,9 @@ private struct RecipeStrip: View {
         }
         .onChange(of: selection) { _, id in
             if centred != id { withAnimation { centred = id } }
+        }
+        .onChange(of: recipes.map(\.id)) { _, _ in
+            if centred != selection { withAnimation { centred = selection } }
         }
         .sensoryFeedback(.selection, trigger: selection)
         .accessibilityElement(children: .contain)

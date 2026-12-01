@@ -15,7 +15,7 @@ lint: lint-py lint-swift
 lint-py:
 	cd research && uv run ruff check . && uv run ruff format --check .
 
-# `swift format` ships with the Xcode 16 toolchain; .swift-format at the root holds the settings.
+# `swift format` ships with the Xcode toolchain (CI uses the same Xcode as local builds); .swift-format at the root holds the settings.
 lint-swift:
 	swift format lint --strict --recursive --parallel ios
 

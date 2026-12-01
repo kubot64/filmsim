@@ -9,6 +9,8 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The macOS jobs use the Xcode generation the app is built with locally (27.2), so swift-format
+# and the toolchain match (#95). The image's default Xcode can lag; DEVELOPER_DIR picks the one.
 jobs:
   python:
     name: python
@@ -30,7 +32,9 @@ jobs:
 
   swift-package:
     name: swift-package
-    runs-on: macos-15
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
       - name: Toolchain
@@ -42,7 +46,9 @@ jobs:
 
   ios-app:
     name: ios-app
-    runs-on: macos-15
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/fetch-luts

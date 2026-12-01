@@ -1,0 +1,81 @@
+"""Compare a saved preview frame with the photo developed from the same shot (#65).
+
+Debug builds can save, next to each DNG, the camera's video frame that was on screen when the
+shutter was pressed ("<stem>.DNG" and "<stem> preview.PNG"). The preview runs that frame through
+the same pipeline as the photo, after Core Image linearizes its 8-bit codes. So the brightness
+gap between preview and photo is the gap between the two linear inputs, measured here per block
+of the picture and per brightness level of the frame.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+PREVIEW_SUFFIX = " preview"
+
+
+def pair_shots(paths: list[Path]) -> list[tuple[Path, Path]]:
+    """(DNG, preview PNG) for every DNG that has a preview frame with the same stem."""
+    pngs = {
+        p.stem[: -len(PREVIEW_SUFFIX)]: p
+        for p in paths
+        if p.suffix.lower() == ".png" and p.stem.endswith(PREVIEW_SUFFIX)
+    }
+    return [
+        (p, pngs[p.stem]) for p in sorted(paths) if p.suffix.lower() == ".dng" and p.stem in pngs
+    ]
+
+
+def srgb_to_linear(codes: np.ndarray) -> np.ndarray:
+    """The sRGB decoding Core Image applies to a frame tagged sRGB or Display P3 (8-bit codes in)."""
+    v = np.asarray(codes, dtype=np.float64) / 255.0
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def rotate_upright(img: np.ndarray, flip: int) -> np.ndarray:
+    """Turn a sensor-native image like LibRaw's `sizes.flip` says the shot was held."""
+    turns = {0: 0, 3: 2, 5: 1, 6: -1}  # np.rot90 quarter turns, counter-clockwise
+    if flip not in turns:
+        raise ValueError(f"unsupported flip {flip}")
+    return np.rot90(img, turns[flip])
+
+
+def block_means(img: np.ndarray, rows: int, cols: int) -> np.ndarray:
+    """Mean of each cell of a rows x cols grid over the whole 2-D image.
+
+    Cells split the pixels as evenly as they can, so images of different sizes cover the same
+    parts of the picture cell for cell.
+    """
+    h, w = img.shape[:2]
+    r = np.add.reduceat(img, np.arange(rows) * h // rows, axis=0)
+    r = np.add.reduceat(r, np.arange(cols) * w // cols, axis=1)
+    heights = np.diff(np.append(np.arange(rows) * h // rows, h))
+    widths = np.diff(np.append(np.arange(cols) * w // cols, w))
+    return r / np.outer(heights, widths)
+
+
+@dataclass(frozen=True)
+class LevelGap:
+    """Blocks whose frame luminance falls in [low, high): how many, and the photo's median gap."""
+
+    low: float
+    high: float
+    blocks: int
+    stops: float  # median log2(photo / frame); positive means the photo is brighter
+
+
+def gap_by_level(frame_y: np.ndarray, photo_y: np.ndarray, edges: list[float]) -> list[LevelGap]:
+    """Photo-over-frame brightness gap in stops, binned by the frame's linear luminance."""
+    frame_y, photo_y = np.ravel(frame_y), np.ravel(photo_y)
+    ok = (frame_y > 0) & (photo_y > 0)
+    stops = np.full(frame_y.shape, np.nan)
+    stops[ok] = np.log2(photo_y[ok] / frame_y[ok])
+    out = []
+    for low, high in zip(edges[:-1], edges[1:], strict=True):
+        sel = ok & (frame_y >= low) & (frame_y < high)
+        n = int(sel.sum())
+        out.append(LevelGap(low, high, n, float(np.median(stops[sel])) if n else float("nan")))
+    return out

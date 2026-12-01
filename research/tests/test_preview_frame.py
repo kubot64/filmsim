@@ -1,0 +1,78 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from filmsim.preview_frame import (
+    block_means,
+    gap_by_level,
+    pair_shots,
+    rotate_upright,
+    srgb_to_linear,
+)
+
+
+def test_pair_shots_matches_dng_and_preview_by_stem():
+    names = [
+        "FilmSim 20261201-120000-001.DNG",
+        "FilmSim 20261201-120000-001 preview.PNG",
+        "FilmSim 20261201-120005-002.DNG",  # no preview frame
+        "FilmSim 20261201-120009-003 preview.png",  # no DNG
+        "IMG_0001.HEIC",
+    ]
+    pairs = pair_shots([Path(n) for n in names])
+    assert pairs == [
+        (Path("FilmSim 20261201-120000-001.DNG"), Path("FilmSim 20261201-120000-001 preview.PNG"))
+    ]
+
+
+def test_srgb_to_linear_known_codes():
+    np.testing.assert_allclose(srgb_to_linear(np.array([0, 255])), [0.0, 1.0])
+    # Code 118 is about 18% grey; code 10 is on the linear segment.
+    assert srgb_to_linear(np.array(118)) == pytest.approx(0.1812, abs=1e-4)
+    assert srgb_to_linear(np.array(10)) == pytest.approx(10 / 255 / 12.92)
+
+
+def test_rotate_upright_follows_libraw_flip():
+    img = np.array([[1, 2], [3, 4]])
+    np.testing.assert_array_equal(rotate_upright(img, 0), img)
+    np.testing.assert_array_equal(rotate_upright(img, 6), [[3, 1], [4, 2]])  # 90° clockwise
+    np.testing.assert_array_equal(rotate_upright(img, 5), [[2, 4], [1, 3]])  # 90° counter-clockwise
+    np.testing.assert_array_equal(rotate_upright(img, 3), [[4, 3], [2, 1]])
+    with pytest.raises(ValueError):
+        rotate_upright(img, 1)
+
+
+def test_block_means_covers_the_whole_image():
+    img = np.arange(5 * 7, dtype=float).reshape(5, 7)
+    out = block_means(img, 2, 3)
+    assert out.shape == (2, 3)
+    # Rows split 0-1 | 2-4, columns 0-1 | 2-3 | 4-6.
+    assert out[0, 0] == pytest.approx(img[:2, :2].mean())
+    assert out[1, 2] == pytest.approx(img[2:, 4:].mean())
+    assert block_means(img, 1, 1)[0, 0] == pytest.approx(img.mean())
+
+
+def test_block_means_line_up_across_sizes():
+    big = np.repeat(np.repeat(np.arange(12.0).reshape(3, 4), 8, axis=0), 8, axis=1)
+    small = big[::4, ::4]  # 6 x 8, the same picture
+    np.testing.assert_allclose(block_means(big, 3, 4), block_means(small, 3, 4))
+
+
+def test_gap_by_level_reads_a_constant_and_a_level_dependent_gap():
+    frame = np.array([0.01, 0.02, 0.1, 0.2, 0.5])
+    photo = frame * 4  # two stops brighter everywhere
+    gaps = gap_by_level(frame, photo, [0.005, 0.05, 1.0])
+    assert [g.blocks for g in gaps] == [2, 3]
+    assert [g.stops for g in gaps] == pytest.approx([2.0, 2.0])
+    # Dark blocks one stop brighter in the photo, bright blocks the same: the gap shows per level.
+    photo = np.where(frame < 0.05, frame * 2, frame)
+    assert [g.stops for g in gap_by_level(frame, photo, [0.005, 0.05, 1.0])] == pytest.approx(
+        [1.0, 0.0]
+    )
+
+
+def test_gap_by_level_leaves_empty_levels_nan():
+    gaps = gap_by_level(np.array([0.5]), np.array([0.5]), [0.0, 0.1, 1.0])
+    assert gaps[0].blocks == 0 and np.isnan(gaps[0].stops)
+    assert gaps[1].stops == pytest.approx(0.0)

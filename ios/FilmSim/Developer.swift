@@ -73,6 +73,14 @@ private final class CreatedAssetIDs: @unchecked Sendable {
 final class Developer {
     static let shared = Developer()
 
+    /// Local time to the millisecond, so each shot's DNG and preview frame share a unique name.
+    private static func fileStamp(_ date: Date) -> String {
+        date.formatted(
+            .verbatim(
+                "\(year: .defaultDigits)\(month: .twoDigits)\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)-\(secondFraction: .fractional(3))",
+                timeZone: .current, calendar: Calendar(identifier: .gregorian)))
+    }
+
     /// Working space matches the linear P3 the matrix expects. Output pixels are retagged
     /// as sRGB without converting them. The codes are BT.709 gamma; the sRGB tag matches
     /// the EOTF used for ΔE.
@@ -131,9 +139,10 @@ final class Developer {
         return DisplayImageResult(image: image, reason: nil)
     }
 
-    func developAndSave(rawData: Data, saveDNG: Bool, recipe: Recipe, focalLength: FocalLength) async
-        -> DevelopSaveOutcome
-    {
+    /// `previewFramePNG` (Debug, #65) is saved as its own asset, named like the DNG so the two pair up.
+    func developAndSave(
+        rawData: Data, saveDNG: Bool, previewFramePNG: Data? = nil, recipe: Recipe, focalLength: FocalLength
+    ) async -> DevelopSaveOutcome {
         guard await authorizeAdd() else { return DevelopSaveOutcome(result: .permissionDenied) }
         var heic: Data?
         var thumbnail: Data?
@@ -155,6 +164,7 @@ final class Developer {
             return DevelopSaveOutcome(result: .developFailed(reason: reason))
         }
         let ids = CreatedAssetIDs()
+        let stem = "FilmSim " + Self.fileStamp(Date())
         do {
             // Two separate assets, created in one change block so both or neither land.
             // Photos rejects the DNG as the HEIC's .alternatePhoto (PHPhotosErrorDomain 3300) on
@@ -168,10 +178,15 @@ final class Developer {
                 }
                 if saveDNG {
                     let opts = PHAssetResourceCreationOptions()
-                    opts.originalFilename = "FilmSim.DNG"
+                    opts.originalFilename = stem + ".DNG"
                     let request = PHAssetCreationRequest.forAsset()
                     request.addResource(with: .photo, data: rawData, options: opts)
                     ids.dng = request.placeholderForCreatedAsset?.localIdentifier
+                }
+                if let previewFramePNG {
+                    let opts = PHAssetResourceCreationOptions()
+                    opts.originalFilename = stem + " preview.PNG"
+                    PHAssetCreationRequest.forAsset().addResource(with: .photo, data: previewFramePNG, options: opts)
                 }
             }
         } catch {

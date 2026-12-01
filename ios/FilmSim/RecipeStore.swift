@@ -127,16 +127,3 @@ final class ShotStore: ObservableObject {
         }
     }
 }
-
-/// Picks one of the saved recipes (visible ones). Used by the camera and settings screens until
-/// the recipe strip (#55) replaces it.
-struct RecipePicker: View {
-    let title: String
-    @ObservedObject private var store = RecipeStore.shared
-
-    var body: some View {
-        Picker(title, selection: store.selection) {
-            ForEach(store.book.visible) { Text($0.name).tag($0.id) }
-        }
-    }
-}

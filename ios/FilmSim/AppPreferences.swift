@@ -6,4 +6,17 @@ enum AppPreferences {
     static let saveDNGKey = "saveDNG"
     /// Whether the camera screen shows the development status line (RAW size, save result).
     static let showStatusKey = "showCameraStatus"
+
+    /// Settings' development section (#59) exists only in Debug builds. The App Store build
+    /// (Release) hides it, so its switches stay off there whatever an earlier Debug install stored.
+    #if DEBUG
+        static let hasDevelopmentSettings = true
+    #else
+        static let hasDevelopmentSettings = false
+    #endif
+
+    /// Read at capture time. On in Debug builds until switched off.
+    static var saveDNG: Bool {
+        hasDevelopmentSettings && UserDefaults.standard.bool(forKey: saveDNGKey)
+    }
 }

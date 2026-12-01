@@ -5,6 +5,7 @@ import pytest
 
 from filmsim.preview_frame import (
     block_means,
+    frame_color_space,
     gap_by_level,
     pair_shots,
     rotate_upright,
@@ -76,3 +77,14 @@ def test_gap_by_level_leaves_empty_levels_nan():
     gaps = gap_by_level(np.array([0.5]), np.array([0.5]), [0.0, 0.1, 1.0])
     assert gaps[0].blocks == 0 and np.isnan(gaps[0].stops)
     assert gaps[1].stops == pytest.approx(0.0)
+
+
+def test_frame_color_space_reads_the_xmp_description_imageio_writes():
+    xmp = (
+        '<rdf:Description rdf:about=""><dc:description><rdf:Alt>'
+        '<rdf:li xml:lang="x-default">colorSpace=kCGColorSpaceDisplayP3</rdf:li>'
+        "</rdf:Alt></dc:description></rdf:Description>"
+    )
+    assert frame_color_space({"XML:com.adobe.xmp": xmp}) == "kCGColorSpaceDisplayP3"
+    assert frame_color_space({"Description": "colorSpace=kCGColorSpaceSRGB"}) == "kCGColorSpaceSRGB"
+    assert frame_color_space({}) == ""

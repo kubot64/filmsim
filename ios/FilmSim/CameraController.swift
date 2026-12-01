@@ -23,6 +23,9 @@ final class CameraController: NSObject, ObservableObject {
     /// Follows gravity, so it works with the system rotation lock on too.
     @Published private(set) var controlRotation = 0.0
     private var inflight: [Int64: PendingCapture] = [:]
+    #if targetEnvironment(simulator)
+        private var simulatedFeed: Task<Void, Never>?
+    #endif
 
     @Published var isReady = false
     /// Details for development (Settings → 開発用). Shown on the camera screen only when enabled.
@@ -69,6 +72,14 @@ final class CameraController: NSObject, ObservableObject {
     }
 
     func start() async {
+        #if targetEnvironment(simulator)
+            startSimulatedFeed()
+        #else
+            await startCamera()
+        #endif
+    }
+
+    private func startCamera() async {
         guard await AVCaptureDevice.requestAccess(for: .video) else {
             fail("カメラの許可がありません"); return
         }
@@ -108,6 +119,23 @@ final class CameraController: NSObject, ObservableObject {
         }
         Task.detached { [session] in session.startRunning() }
     }
+
+    #if targetEnvironment(simulator)
+        /// Feeds `SimulatorScene` to the live preview, since the Simulator has no camera. The shutter
+        /// stays off (`isReady` is false): there is no RAW to develop.
+        private func startSimulatedFeed() {
+            guard simulatedFeed == nil, let previewRenderer else { return }
+            status = "シミュレータ：合成した映像"
+            let scene = SimulatorScene.image(sensorAspect: sensorAspect)
+            // Redrawn at a camera-like rate so size and focal-length changes show without a frame.
+            simulatedFeed = Task {
+                while !Task.isCancelled {
+                    previewRenderer.receive(scene)
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+        }
+    #endif
 
     /// A bigger step restarts the wait; creeping in only starts one if none is running.
     private func lensMoved(to position: Float) {

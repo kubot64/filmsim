@@ -30,8 +30,8 @@ GitHub Actions（`.github/workflows/ci.yml`）で push と PR ごとに 3 ジョ
 | ジョブ | ランナー | 内容 |
 |---|---|---|
 | python | ubuntu | `uv sync --locked`、ruff（lint と整形の確認）、pytest（公式 LUT のサニティテスト含む） |
-| swift-package | macos-15 | `swift format lint`（`.swift-format` の設定）と `ios/FilmSimCore` の `swift test` |
-| ios-app | macos-15 | XcodeGen で生成してシミュレータ向けに署名なしビルド（Debug と Release）。Debug に .cube が入り、Release に富士の LUT が入らないことを確認 |
+| swift-package | xcode-27（Xcode 27.2） | `swift format lint`（`.swift-format` の設定）と `ios/FilmSimCore` の `swift test` |
+| ios-app | xcode-27（Xcode 27.2） | XcodeGen で生成してシミュレータ向けに署名なしビルド（Debug と Release）。Debug に .cube が入り、Release に富士の LUT が入らないことを確認 |
 
 公式 LUT は `scripts/fetch_luts.sh` の SHA-256 をキーにキャッシュされる。Fujifilm が zip を差し替えるとチェックサム不一致で CI が赤になるので、内容を確認してスクリプトの `ZIP_SHA256` を更新する。
 `main` は 3 ジョブが required なブランチ保護付き。ローカルで同じことを回すには `make ci`。lint だけなら `make lint`、整形を直すには `make fmt`。

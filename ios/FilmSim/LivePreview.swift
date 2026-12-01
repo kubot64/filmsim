@@ -134,8 +134,6 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
     }
 }
 
-// Kept out of the class declaration so the conformance list fits on one line: swift-format 6.1
-// and 6.3 wrap a too-long list differently, and `make lint` must agree on both.
 extension PreviewRenderer: @unchecked Sendable {}
 
 /// UIKit bridge for the live preview, the focus frame and the focus gestures.

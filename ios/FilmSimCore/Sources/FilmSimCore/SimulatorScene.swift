@@ -23,7 +23,7 @@ public enum SimulatorScene {
 
     /// The frame for a sensor whose unrotated width/height is `sensorAspect`, with its origin at zero.
     public static func image(sensorAspect: Double = PreviewGeometry.defaultSensorAspect) -> CIImage {
-        let aspect = sensorAspect > 0 ? sensorAspect : PreviewGeometry.defaultSensorAspect
+        let aspect = sensorAspect.isFinite && sensorAspect > 0 ? sensorAspect : PreviewGeometry.defaultSensorAspect
         // Drawn upright in the portrait view (y up), then turned into the sensor-native frame.
         let width = (longSide / aspect).rounded()
         let height = longSide

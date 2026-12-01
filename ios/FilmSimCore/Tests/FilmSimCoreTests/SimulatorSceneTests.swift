@@ -12,7 +12,11 @@ final class SimulatorSceneTests: XCTestCase {
             XCTAssertEqual(extent.width, SimulatorScene.longSide, "aspect=\(aspect)")
             XCTAssertEqual(extent.width / extent.height, aspect, accuracy: 1e-3, "aspect=\(aspect)")
         }
-        XCTAssertEqual(SimulatorScene.image(sensorAspect: 0).extent, SimulatorScene.image().extent)
+        // Unusable aspects fall back to the default instead of giving an empty frame.
+        for aspect in [0, -1, .infinity, .nan] {
+            XCTAssertEqual(
+                SimulatorScene.image(sensorAspect: aspect).extent, SimulatorScene.image().extent, "aspect=\(aspect)")
+        }
     }
 
     /// Through the live preview's turn, the sky is on top and the grey ramp runs dark to light

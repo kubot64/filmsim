@@ -1,13 +1,13 @@
 import FilmSimCore
 import SwiftUI
 
+/// Opened from the camera's gear. Shooting settings (recipe, focal length, exposure compensation)
+/// live on the camera screen only (ADR 0008); development tools show in Debug builds only (#59).
 struct SettingsView: View {
     @AppStorage(AppPreferences.saveDNGKey) private var saveDNG = true
     @AppStorage(AppPreferences.showStatusKey) private var showStatus = false
     @Environment(\.dismiss) private var dismiss
     @State private var showsDevelop = false
-    @AppStorage(ExposureCompensation.storageKey) private var exposureBias = 0.0
-    @AppStorage(FocalLength.storageKey) private var focalLength = FocalLength.default
     @ObservedObject private var library = LUTLibrary.shared
     @State private var isImporting = false
     @State private var importMessage: String?
@@ -21,40 +21,13 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    RecipePicker(title: "レシピ")
-                    Picker("画角", selection: $focalLength) {
-                        ForEach(FocalLength.allCases, id: \.self) { Text($0.displayName) }
-                    }
-                    Stepper(
-                        onIncrement: { stepExposureBias(by: 1) },
-                        onDecrement: { stepExposureBias(by: -1) }
-                    ) {
-                        HStack {
-                            Text("露出補正")
-                            Spacer()
-                            Text(ExposureCompensation.label(Float(exposureBias))).monospacedDigit()
-                        }
-                    }
+                    NavigationLink("並べ替え・隠したレシピ") { RecipeOrderView() }
                 } header: {
-                    Text("撮影")
+                    Text("レシピ")
                 } footer: {
-                    Text("カメラ画面と同じ設定。アプリを終了しても次に起動したときに残る。")
+                    Text("ルックや調整、名前は、カメラ画面のレシピの帯を長押しして変える。")
                 }
                 importSection
-                Section("保存") {
-                    Toggle("DNG も写真ライブラリに保存", isOn: $saveDNG)
-                    Text("開発中はオン。パイプラインが安定したらオフにする。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Section {
-                    Toggle("カメラ画面に状態を出す", isOn: $showStatus)
-                    Button("DNG を選んで現像し直す") { showsDevelop = true }
-                } header: {
-                    Text("開発用")
-                } footer: {
-                    Text("状態は RAW のサイズや保存の結果。失敗したときは、オフでも短く知らせる。")
-                }
-                rawSupportSection
                 Section {
                     LabeledContent("バージョン", value: AppVersion.label)
                         .monospacedDigit()
@@ -64,6 +37,10 @@ struct SettingsView: View {
                 } footer: {
                     Text("ビルドした commit と日付。+ は commit していない変更を含むビルド。保存する HEIC にも書き込む。")
                 }
+                if AppPreferences.hasDevelopmentSettings {
+                    developmentSection
+                    rawSupportSection
+                }
             }
             .navigationTitle("Settings")
             .toolbar {
@@ -72,6 +49,19 @@ struct SettingsView: View {
                 }
             }
             .sheet(isPresented: $showsDevelop) { DevelopView() }
+        }
+    }
+
+    /// Debug builds only: the App Store build neither saves DNGs nor shows the status line.
+    private var developmentSection: some View {
+        Section {
+            Toggle("DNG も写真ライブラリに保存", isOn: $saveDNG)
+            Toggle("カメラ画面に状態を出す", isOn: $showStatus)
+            Button("DNG を選んで現像し直す") { showsDevelop = true }
+        } header: {
+            Text("開発用")
+        } footer: {
+            Text("Debug ビルドだけに出る。状態は RAW のサイズや保存の結果。失敗したときは、オフでも短く知らせる。")
         }
     }
 
@@ -113,7 +103,8 @@ struct SettingsView: View {
         }
     }
 
-    /// Import .cube files from the Files app; swipe to delete. They join the look pickers.
+    /// Import .cube files from the Files app; swipe to delete. Each joins the looks and gets a recipe
+    /// on the strip (the LUT's recipe).
     private var importSection: some View {
         Section {
             Button("LUT を読み込む…") { isImporting = true }
@@ -142,7 +133,7 @@ struct SettingsView: View {
             Text("LUT の読み込み")
         } footer: {
             Text(
-                "3D LUT（.cube）を読み込み、ルックの一覧に足す。F-Log2 用と S-Log3（S-Gamut3.Cine / S-Gamut3）用に対応し、何用かはファイル名と中身の書き込みから判定する。判定できないものや未対応のものは読み込まない。カメラメーカーが配る F-Log2 用 LUT もそのまま使える。"
+                "3D LUT（.cube）を読み込み、ルックに足す。その LUT を使うレシピもカメラ画面の帯に並ぶ。F-Log2 用と S-Log3（S-Gamut3.Cine / S-Gamut3）用に対応し、何用かはファイル名と中身の書き込みから判定する。判定できないものや未対応のものは読み込まない。カメラメーカーが配る F-Log2 用 LUT もそのまま使える。"
             )
         }
         .fileImporter(
@@ -165,15 +156,5 @@ struct SettingsView: View {
         } message: {
             Text("空にすると、ファイル名に戻ります。")
         }
-    }
-
-    /// Clamped to ±3 here; the camera also clamps to the device's range when it applies the value.
-    private func stepExposureBias(by steps: Int) {
-        exposureBias = Double(
-            ExposureCompensation.stepped(
-                Float(exposureBias),
-                by: steps,
-                deviceRange: -ExposureCompensation.limitEV...ExposureCompensation.limitEV
-            ))
     }
 }

@@ -52,7 +52,7 @@ struct CameraView: View {
                     .allowsHitTesting(!showsRecipeEditor)
                 if let shownNotice { noticeView(shownNotice.text) }
                 Spacer(minLength: 0)
-                if showStatus {
+                if showStatus && AppPreferences.hasDevelopmentSettings {
                     Text(camera.status)
                         .font(.caption2)
                         .foregroundStyle(.white)

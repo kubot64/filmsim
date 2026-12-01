@@ -342,7 +342,7 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
             guard let raw = pending.rawData else { self.fail("RAW データが返りませんでした"); return }
             let saved = await Developer.shared.developAndSave(
                 rawData: raw,
-                saveDNG: UserDefaults.standard.bool(forKey: AppPreferences.saveDNGKey),
+                saveDNG: AppPreferences.saveDNG,
                 recipe: pending.recipe.recipe,
                 focalLength: pending.focalLength
             )

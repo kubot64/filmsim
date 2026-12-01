@@ -6,6 +6,7 @@ import SwiftUI
 struct SettingsView: View {
     @AppStorage(AppPreferences.saveDNGKey) private var saveDNG = true
     @AppStorage(AppPreferences.showStatusKey) private var showStatus = false
+    @AppStorage(AppPreferences.savePreviewFrameKey) private var savePreviewFrame = false
     @Environment(\.dismiss) private var dismiss
     @State private var showsDevelop = false
     @ObservedObject private var library = LUTLibrary.shared
@@ -56,12 +57,15 @@ struct SettingsView: View {
     private var developmentSection: some View {
         Section {
             Toggle("DNG も写真ライブラリに保存", isOn: $saveDNG)
+            Toggle("プレビューのコマも保存（PNG）", isOn: $savePreviewFrame)
             Toggle("カメラ画面に状態を出す", isOn: $showStatus)
             Button("DNG を選んで現像し直す") { showsDevelop = true }
         } header: {
             Text("開発用")
         } footer: {
-            Text("Debug ビルドだけに出る。状態は RAW のサイズや保存の結果。失敗したときは、オフでも短く知らせる。")
+            Text(
+                "Debug ビルドだけに出る。プレビューのコマは、シャッターを押したときに画面に出していた元の映像で、写真とプレビューの明るさを比べるため（#65）。DNG と同じ名前で保存する。状態は RAW のサイズや保存の結果。失敗したときは、オフでも短く知らせる。"
+            )
         }
     }
 

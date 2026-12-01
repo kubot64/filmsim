@@ -66,6 +66,8 @@ final class CameraController: NSObject, ObservableObject {
         let focalLength: FocalLength
         var rawData: Data?
         var processedData: Data?
+        /// The preview frame at the shutter press, encoded off the main actor (#65). Nil when not saved.
+        var previewFrame: Task<Data?, Never>?
     }
 
     func start() async {
@@ -290,7 +292,11 @@ final class CameraController: NSObject, ObservableObject {
             connection.videoRotationAngle = angle
         }
         // photoQualityPrioritization must stay at its default: setting it on RAW settings throws.
-        inflight[settings.uniqueID] = PendingCapture(recipe: recipe, focalLength: focalLength)
+        var pending = PendingCapture(recipe: recipe, focalLength: focalLength)
+        if AppPreferences.savePreviewFrame, let frame = previewRenderer?.latestFrame() {
+            pending.previewFrame = Task.detached(priority: .utility) { frame.png() }
+        }
+        inflight[settings.uniqueID] = pending
         beginDeveloping()
         output.capturePhoto(with: settings, delegate: self)
     }
@@ -343,6 +349,7 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
             let saved = await Developer.shared.developAndSave(
                 rawData: raw,
                 saveDNG: AppPreferences.saveDNG,
+                previewFramePNG: await pending.previewFrame?.value,
                 recipe: pending.recipe.recipe,
                 focalLength: pending.focalLength
             )

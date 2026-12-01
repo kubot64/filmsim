@@ -4,6 +4,7 @@ import CoreImage
 import FilmSimCore
 import MetalKit
 import SwiftUI
+import UniformTypeIdentifiers
 import os
 
 /// Draws camera frames through the film simulation for the live preview (#50).
@@ -21,6 +22,8 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
     private let context: CIContext
     private let lock = NSLock()
     private var frame: CIImage?
+    /// The newest camera frame's EXIF (exposure time, ISO, bias), for `latestFrame` (#65).
+    private var frameExif: [String: Any]?
     private var pipeline: Pipeline?
     private var recipe = Recipe()
     private var focalLength = FocalLength.stored()
@@ -68,14 +71,16 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
         _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
     ) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        receive(CIImage(cvPixelBuffer: buffer))
+        let exif = CMGetAttachment(sampleBuffer, key: kCGImagePropertyExifDictionary, attachmentModeOut: nil)
+        receive(CIImage(cvPixelBuffer: buffer), exif: exif as? [String: Any])
     }
 
     /// Takes a frame in the sensor-native orientation and draws it on the next main-queue turn.
     /// Camera frames come through `captureOutput`; the Simulator feeds `SimulatorScene` here.
-    func receive(_ image: CIImage) {
+    func receive(_ image: CIImage, exif: [String: Any]? = nil) {
         let shouldDraw = lock.withLock { () -> Bool in
             frame = image
+            frameExif = exif
             defer { drawPending = true }
             return !drawPending
         }
@@ -84,6 +89,11 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             self?.lock.withLock { self?.drawPending = false }
             self?.view?.draw()
         }
+    }
+
+    /// The newest frame as the camera sent it, before the crop and the look. Nil before the first.
+    func latestFrame() -> PreviewFrame? {
+        lock.withLock { frame.map { PreviewFrame(image: $0, exif: frameExif) } }
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
@@ -135,6 +145,36 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
 }
 
 extension PreviewRenderer: @unchecked Sendable {}
+
+/// One preview frame kept for measuring the preview against the photo (#65). Debug builds save it
+/// next to the DNG. The PNG holds the frame's 8-bit codes unchanged (no color management),
+/// in the sensor-native orientation and the full frame, with the frame's EXIF and the color space
+/// Core Image read it in.
+struct PreviewFrame: @unchecked Sendable {
+    let image: CIImage
+    let exif: [String: Any]?
+
+    private static let passthrough = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+
+    func png() -> Data? {
+        guard
+            let cgImage = Self.passthrough.createCGImage(
+                image, from: image.extent, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)
+            )
+        else { return nil }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
+        // The color space Core Image read the frame in, i.e. how the preview linearizes the codes.
+        let space = (image.colorSpace?.name as String?) ?? "none"
+        var properties: [CFString: Any] = [
+            kCGImagePropertyPNGDictionary: [kCGImagePropertyPNGDescription: "colorSpace=\(space)"]
+        ]
+        if let exif { properties[kCGImagePropertyExifDictionary] = exif }
+        CGImageDestinationAddImage(destination, cgImage, properties as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+}
 
 /// UIKit bridge for the live preview, the focus frame and the focus gestures.
 /// Volume buttons take a photo through `onHardwareShutter` (iOS 17.2+).

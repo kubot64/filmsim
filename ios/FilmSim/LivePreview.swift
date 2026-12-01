@@ -63,7 +63,12 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
         _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
     ) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        let image = CIImage(cvPixelBuffer: buffer)
+        receive(CIImage(cvPixelBuffer: buffer))
+    }
+
+    /// Takes a frame in the sensor-native orientation and draws it on the next main-queue turn.
+    /// Camera frames come through `captureOutput`; the Simulator feeds `SimulatorScene` here.
+    func receive(_ image: CIImage) {
         let shouldDraw = lock.withLock { () -> Bool in
             frame = image
             defer { drawPending = true }

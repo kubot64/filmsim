@@ -69,6 +69,14 @@ final class CameraController: NSObject, ObservableObject {
     }
 
     func start() async {
+        #if targetEnvironment(simulator)
+            await runSimulatedFeed()
+        #else
+            await startCamera()
+        #endif
+    }
+
+    private func startCamera() async {
         guard await AVCaptureDevice.requestAccess(for: .video) else {
             fail("カメラの許可がありません"); return
         }
@@ -108,6 +116,22 @@ final class CameraController: NSObject, ObservableObject {
         }
         Task.detached { [session] in session.startRunning() }
     }
+
+    #if targetEnvironment(simulator)
+        /// Feeds `SimulatorScene` to the live preview, since the Simulator has no camera. The shutter
+        /// stays off (`isReady` is false): there is no RAW to develop. Runs until the caller's task is
+        /// cancelled, so the view's `.task` stops it when the camera screen goes away.
+        private func runSimulatedFeed() async {
+            guard let previewRenderer else { return }
+            status = "シミュレータ：合成した映像"
+            let scene = SimulatorScene.image(sensorAspect: sensorAspect)
+            // Redrawn at a camera-like rate so size and focal-length changes show without a frame.
+            while !Task.isCancelled {
+                previewRenderer.receive(scene)
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { break }
+            }
+        }
+    #endif
 
     /// A bigger step restarts the wait; creeping in only starts one if none is running.
     private func lensMoved(to position: Float) {

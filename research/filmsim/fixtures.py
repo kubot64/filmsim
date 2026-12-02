@@ -24,6 +24,7 @@ from .flog2 import FLOG2
 from .gamut import BT709, F_GAMUT, P3_D65, apply_matrix, conversion_matrix
 from .grain import grain_weight
 from .hue import x_series_warm_hue
+from .preview_frame import PREVIEW_SATURATION, scale_saturation
 from .tone import tone_curve, x_series_shoulder
 
 PATH = Path(__file__).parents[1] / "tests/fixtures/transforms.json"
@@ -119,6 +120,13 @@ def build() -> dict:
 
     lum = np.concatenate([[0.0, 0.02, 0.25, 0.4, 0.98, 1.0], rng.uniform(0, 1, 200)])
     transforms["grain_weight"] = _cases(lum, grain_weight(lum))
+
+    # Linear P3 up to 2 (the preview frame is 0...1; the margin covers values a look pushes up),
+    # half at the preview's own saturation, half anywhere from grey to boosted.
+    rgb = np.concatenate([np.eye(3), np.ones((1, 3)), rng.uniform(0, 2, (200, 3))])
+    k = np.concatenate([np.full(102, PREVIEW_SATURATION), rng.uniform(0, 1.5, 102)])
+    out = np.array([scale_saturation(c, ki, P3_D65) for c, ki in zip(rgb, k, strict=True)])
+    transforms["preview_saturation"] = _cases(rgb, out, k)
 
     return {"seed": SEED, "transforms": transforms}
 

@@ -73,6 +73,20 @@ def block_means(img: np.ndarray, rows: int, cols: int) -> np.ndarray:
     return r / np.outer(heights, widths)
 
 
+# The live preview scales the frame's saturation by this before the look (#92). The iPhone's video
+# is more saturated than the RAW develop: the photo had 0.7-0.9 of the frame's chroma on 15 pairs
+# (research/notes/preview-vs-photo-match.md). 0.9 lowered ΔE on all 14 usable pairs; 0.85 and
+# below made some worse. Same as PreviewColor.saturation in FilmSimCore.
+PREVIEW_SATURATION = 0.9
+
+
+def scale_saturation(rgb: np.ndarray, k: float, space: RGBSpace) -> np.ndarray:
+    """Moves linear RGB towards (k < 1) or away from its own grey of the same luminance."""
+    rgb = np.asarray(rgb, dtype=np.float64)
+    y = luminance(rgb, space)[..., None]
+    return y + (rgb - y) * k
+
+
 # The photo is brought to the preview's brightness by at most this many stops either way.
 MATCH_LIMIT_STOPS = 4.0
 # Grid for the brightness match (short side x long side): block means first, so noise and the

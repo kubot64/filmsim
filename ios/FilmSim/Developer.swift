@@ -51,6 +51,9 @@ struct DevelopSaveOutcome {
     var thumbnailJPEG: Data?
     /// Stops added to match the preview's brightness (`BrightnessMatch`), for the shot log.
     var brightnessMatch = 0.0
+    /// Why the files could not be kept in the app's container (`CaptureArchive`, Debug). The photo
+    /// library has them all the same.
+    var archiveFailure: String?
 
     var message: String { result.message }
     var savedAnything: Bool { heicAssetID != nil || dngAssetID != nil }
@@ -144,13 +147,15 @@ final class Developer {
     }
 
     /// `previewFramePNG` (Debug, #65) and `iPhonePhotoHEIC` (Debug, #71) are saved as their own
-    /// assets, named like the DNG so they pair up.
+    /// assets, named like the DNG so they pair up. With `archive` (Debug), the files saved to the
+    /// library are also written there under the same names, for the Mac to copy.
     /// `exposureCompensation` is the shot's capture-time compensation in EV, applied as a gain.
     /// With `previewMedian` (the preview frame's, at the shutter) the photo is brought to the
     /// preview's brightness and the stops it took come back in the outcome; otherwise
     /// `brightnessMatch` is applied as it is (re-developing a shot).
     func developAndSave(
-        rawData: Data, saveDNG: Bool, previewFramePNG: Data? = nil, iPhonePhotoHEIC: Data? = nil, recipe: Recipe,
+        rawData: Data, saveDNG: Bool, previewFramePNG: Data? = nil, iPhonePhotoHEIC: Data? = nil,
+        archive: CaptureArchive? = nil, recipe: Recipe,
         exposureCompensation: Double = 0, previewMedian: Double? = nil, brightnessMatch: Double = 0,
         focalLength: FocalLength
     ) async -> DevelopSaveOutcome {
@@ -211,6 +216,23 @@ final class Developer {
         } catch {
             return DevelopSaveOutcome(result: .saveFailed(localizedDescription: error.localizedDescription))
         }
+        var archiveFailure: String?
+        if let archive {
+            var files: [(name: String, data: Data)] = []
+            if let heic { files.append((stem + ".HEIC", heic)) }
+            if saveDNG { files.append((stem + ".DNG", rawData)) }
+            if let previewFramePNG { files.append((stem + " preview.PNG", previewFramePNG)) }
+            if let iPhonePhotoHEIC { files.append((stem + " iphone.HEIC", iPhonePhotoHEIC)) }
+            let written = files
+            archiveFailure = await Task.detached(priority: .utility) { () -> String? in
+                do {
+                    try archive.write(written)
+                    return nil
+                } catch {
+                    return error.localizedDescription
+                }
+            }.value
+        }
         let result: DevelopSaveResult
         if heic == nil {
             result = .savedDNGOnly(reason: reason)
@@ -218,7 +240,9 @@ final class Developer {
             result = saveDNG ? .savedHEICAndDNG : .savedHEIC
         }
         return DevelopSaveOutcome(
-            result: result, heicAssetID: ids.heic, dngAssetID: ids.dng, thumbnailJPEG: thumbnail, brightnessMatch: match
+            result: result, heicAssetID: ids.heic, dngAssetID: ids.dng, thumbnailJPEG: thumbnail,
+            brightnessMatch: match,
+            archiveFailure: archiveFailure
         )
     }
 

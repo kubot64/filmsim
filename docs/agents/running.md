@@ -24,4 +24,4 @@
 - `make device CONSOLE=1` は起動したまま、アプリの標準出力（`print`）を流す。動きを追うときは一時的に `print("DBG …")` を足し、バックグラウンドで流してから操作してもらい、`DBG` を grep する。commit する前に消す
 - アプリが端末に保存したファイルは Mac に取り出せる。撮影の記録（寄せた明るさ、露出補正）は次のとおり：
   `xcrun devicectl device copy from --device <udid> --domain-type appDataContainer --domain-identifier com.morikubo.FilmSim --source "Library/Application Support/Shots.json" --destination <保存先>`
-- 撮った DNG、プレビューのコマ（PNG）、iPhone の写真（HEIC）は、写真アプリから AirDrop で送ってもらう。比べ方は `research/samples/README.md`
+- 撮った DNG、プレビューのコマ（PNG）、iPhone の写真（HEIC）、アプリの写真（HEIC）は、Settings の開発用で「Mac に取り出せるよう端末にも残す」をオンにして撮ってもらえば、`scripts/pull_captures.sh [--clear] [フォルダ名]` でケーブル越しに `research/samples/` へ取り出せる（`--clear` は取り出したあと端末の分を空にする）。オンにする前に撮ったものは、写真アプリから AirDrop で送ってもらう。比べ方は `research/samples/README.md`

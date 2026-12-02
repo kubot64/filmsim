@@ -8,6 +8,9 @@ struct SettingsView: View {
     @AppStorage(AppPreferences.showStatusKey) private var showStatus = false
     @AppStorage(AppPreferences.savePreviewFrameKey) private var savePreviewFrame = false
     @AppStorage(AppPreferences.saveIPhonePhotoKey) private var saveIPhonePhoto = false
+    @AppStorage(AppPreferences.keepCapturesKey) private var keepCaptures = false
+    /// Files kept in the app for the Mac (`CaptureArchive`), read when the section appears.
+    @State private var captureUsage: (files: Int, bytes: Int64) = (0, 0)
     @Environment(\.dismiss) private var dismiss
     @State private var showsDevelop = false
     @ObservedObject private var library = LUTLibrary.shared
@@ -60,15 +63,26 @@ struct SettingsView: View {
             Toggle("DNG も写真ライブラリに保存", isOn: $saveDNG)
             Toggle("プレビューのコマも保存（PNG）", isOn: $savePreviewFrame)
             Toggle("iPhone の写真も保存（HEIC）", isOn: $saveIPhonePhoto)
+            Toggle("Mac に取り出せるよう端末にも残す", isOn: $keepCaptures)
+            if captureUsage.files > 0 {
+                Button(
+                    "端末に残したファイルを消す（\(captureUsage.files) 個、\(ByteCountFormatter.string(fromByteCount: captureUsage.bytes, countStyle: .file))）",
+                    role: .destructive
+                ) {
+                    try? AppPreferences.captureArchive.removeAll()
+                    captureUsage = AppPreferences.captureArchive.usage()
+                }
+            }
             Toggle("カメラ画面に状態を出す", isOn: $showStatus)
             Button("DNG を選んで現像し直す") { showsDevelop = true }
         } header: {
             Text("開発用")
         } footer: {
             Text(
-                "Debug ビルドだけに出る。プレビューのコマは、シャッターを押したときに画面に出していた元の映像で、写真とプレビューの明るさを比べるため（#65）。iPhone の写真は、iPhone が自分で仕上げた写真で、ホワイトバランスを比べるため（#71）。どちらも DNG と同じ名前で保存する。状態は RAW のサイズや保存の結果。失敗したときは、オフでも短く知らせる。"
+                "Debug ビルドだけに出る。プレビューのコマは、シャッターを押したときに画面に出していた元の映像で、写真とプレビューの明るさを比べるため（#65）。iPhone の写真は、iPhone が自分で仕上げた写真で、ホワイトバランスを比べるため（#71）。どちらも DNG と同じ名前で保存する。端末にも残すと、写真ライブラリに保存したものと同じファイルをアプリの中にも書き、Mac からケーブルで取り出せる（scripts/pull_captures.sh）。写真ライブラリのものは消えない。状態は RAW のサイズや保存の結果。失敗したときは、オフでも短く知らせる。"
             )
         }
+        .onAppear { captureUsage = AppPreferences.captureArchive.usage() }
     }
 
     /// Development check: which cameras give Bayer RAW / ProRAW (`CameraSurvey`).

@@ -365,6 +365,7 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
                 saveDNG: AppPreferences.saveDNG,
                 previewFramePNG: await pending.previewFrame?.value,
                 iPhonePhotoHEIC: AppPreferences.saveIPhonePhoto ? pending.processedData : nil,
+                archive: AppPreferences.keepCaptures ? AppPreferences.captureArchive : nil,
                 recipe: pending.recipe.recipe,
                 exposureCompensation: Double(pending.exposureCompensation),
                 previewMedian: await pending.previewMedian?.value,
@@ -381,6 +382,7 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
                     ), thumbnailJPEG: saved.thumbnailJPEG)
             }
             self.status = "RAW \(rawDims.width)x\(rawDims.height)、\(raw.count / 1_000_000)MB。\(saved.message)"
+            if let failure = saved.archiveFailure { self.status += "（端末に残せませんでした: \(failure)）" }
             if !saved.result.isSuccess { self.notice = Notice(text: saved.message) }
         }
     }

@@ -1,3 +1,4 @@
+import FilmSimCore
 import Foundation
 
 /// App-level UserDefaults keys that are not part of FilmSimCore.
@@ -11,6 +12,14 @@ enum AppPreferences {
     /// Whether each shot also saves the photo the iPhone processed itself (HEIC), as a reference
     /// for the white balance (#71).
     static let saveIPhonePhotoKey = "saveIPhonePhoto"
+    /// Whether each shot's saved files are also kept in the app's container for the Mac to copy
+    /// (`CaptureArchive`, scripts/pull_captures.sh).
+    static let keepCapturesKey = "keepCapturesForMac"
+
+    /// Application Support/Captures: where `keepCaptures` puts the files.
+    static let captureArchive = CaptureArchive(
+        directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Captures", isDirectory: true))
 
     /// Settings' development section (#59) exists only in Debug builds. The App Store build
     /// (Release) hides it, so its switches stay off there whatever an earlier Debug install stored.
@@ -33,5 +42,10 @@ enum AppPreferences {
     /// Read at capture time. Off until switched on.
     static var saveIPhonePhoto: Bool {
         hasDevelopmentSettings && UserDefaults.standard.bool(forKey: saveIPhonePhotoKey)
+    }
+
+    /// Read at capture time. Off until switched on.
+    static var keepCaptures: Bool {
+        hasDevelopmentSettings && UserDefaults.standard.bool(forKey: keepCapturesKey)
     }
 }

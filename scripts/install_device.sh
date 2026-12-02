@@ -8,7 +8,7 @@ set -euo pipefail
 # shellcheck source=scripts/device_env.sh
 . "$(dirname "$0")/device_env.sh"
 
-# Outside the repo: `make lint` formats every .swift under ios/, generated ones included.
+# Keep DerivedData outside ios/ so `make lint` skips its generated Swift.
 derived="$HOME/Library/Developer/Xcode/DerivedData/FilmSim-device"
 cd "$ROOT/ios"
 xcodegen generate --quiet

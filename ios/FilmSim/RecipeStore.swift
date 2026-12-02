@@ -79,7 +79,6 @@ final class ShotStore: ObservableObject {
     static let shared = ShotStore()
 
     @Published private(set) var log: ShotLog
-    /// The newest shot's thumbnail, for the camera screen.
     @Published private(set) var latestThumbnail: UIImage?
 
     private static let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

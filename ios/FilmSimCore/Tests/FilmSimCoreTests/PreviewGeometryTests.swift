@@ -13,7 +13,6 @@ final class PreviewGeometryTests: XCTestCase {
         XCTAssertEqual(c.midY, 0.5, accuracy: 1e-9)
     }
 
-    /// Longer focal lengths shrink the crop by 24/f around the centre.
     func testCropShrinksByTwentyFourOverFocal() {
         for focal in FocalLength.allCases {
             let c = PreviewGeometry.crop(sensorAspect: 4.0 / 3.0, focalLength: focal)
@@ -46,7 +45,6 @@ final class PreviewGeometryTests: XCTestCase {
         XCTAssertEqual(r, CGRect(x: 0, y: 0, width: 400, height: 600))
     }
 
-    /// A taller view than 2:3 fills the height and crops the sides.
     func testImageRectAspectFillsATallView() {
         let r = PreviewGeometry.imageRect(in: CGRect(x: 0, y: 0, width: 400, height: 900))
         XCTAssertEqual(r.height, 900, accuracy: 1e-9)

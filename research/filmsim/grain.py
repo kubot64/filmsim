@@ -52,6 +52,5 @@ def add_grain(
     noise /= noise.std() + 1e-9
     kr, kg, kb = BT709_LUMA
     lum = kr * img[..., 0] + kg * img[..., 1] + kb * img[..., 2]
-    # more visible in midtones, fades in deep shadows and near white
     weight = grain_weight(lum)
     return np.clip(img + (noise * weight * amp)[..., None], 0.0, 1.0)

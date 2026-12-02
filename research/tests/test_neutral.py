@@ -21,8 +21,8 @@ def test_group_shots_attaches_companions_by_stem():
         f"{stem}.DNG",
         f"{stem} preview.PNG",
         f"{stem} iphone.HEIC",
-        "FilmSim 20261203-120005-002.DNG",  # nothing saved with it
-        "FilmSim 20261203-120009-003 iphone.heic",  # no DNG
+        "FilmSim 20261203-120005-002.DNG",
+        "FilmSim 20261203-120009-003 iphone.heic",
         "IMG_0001.HEIC",
     ]
     shots = group_shots([Path(n) for n in names])
@@ -68,7 +68,6 @@ def test_card_cast_of_a_black_card_is_nan():
 
 
 def test_neutralizing_wb_shift_brings_the_card_to_neutral():
-    """The recipe's WB gains with the returned shifts make the card's R = G = B."""
     rng = np.random.default_rng(1)
     for _ in range(100):
         rg, bg = rng.uniform(-0.3, 0.3, 2)

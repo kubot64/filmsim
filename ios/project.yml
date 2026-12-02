@@ -83,3 +83,32 @@ targets:
         Release:
           # See "No Fujifilm LUTs in Release" above.
           EXCLUDED_SOURCE_FILE_NAMES: "FLog2_to_*.cube"
+    # The app's own scheme, written out so adding the UI test scheme below does not stop
+    # `-scheme FilmSim` (CI, `make device`) from existing.
+    scheme: {}
+  # Smoke test on a connected iPhone: takes one photo through the camera and the photo library
+  # (scripts/device_smoke.sh, `make device-test`). Skips on the simulator, which has no camera.
+  FilmSimUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: FilmSimUITests
+    dependencies:
+      - target: FilmSim
+      - package: FilmSimCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+schemes:
+  FilmSimUITests:
+    build:
+      targets:
+        FilmSim: all
+        FilmSimUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - FilmSimUITests

@@ -26,3 +26,23 @@
 - アプリが端末に保存したファイルは Mac に取り出せる。撮影の記録（寄せた明るさ、露出補正）は次のとおり：
   `xcrun devicectl device copy from --device <udid> --domain-type appDataContainer --domain-identifier com.morikubo.FilmSim --source "Library/Application Support/Shots.json" --destination <保存先>`
 - 撮った DNG、プレビューのコマ（PNG）、iPhone の写真（HEIC）、アプリの写真（HEIC）は、Settings の開発用で「Mac に取り出せるよう端末にも残す」をオンにして撮ってもらえば、`scripts/pull_captures.sh [--clear] [フォルダ名]` でケーブル越しに `research/samples/` へ取り出せる（`--clear` は取り出したあと端末の分を空にする）。オンにする前に撮ったものは、写真アプリから AirDrop で送ってもらう。比べ方は `research/samples/README.md`
+
+## 実機のスモークテスト（XCUITest）
+
+カメラと写真ライブラリを通る撮影を、接続した iPhone で 1 枚撮って確かめる（#123）。UI テストのターゲットは `ios/project.yml` の `FilmSimUITests`、同じ名前のスキームで回る。
+
+- `make device-test` で、ビルド、インストール、テスト、`Shots.json` の比較までを 1 回で行う（`scripts/device_smoke.sh`）。チーム ID と UDID は `make device` と同じ `.device.env` から読む
+  - テストは Irocam を起動し、シャッターが有効になるのを待ち、露出補正の目盛りをタップして +⅔ に合わせ、表示を確かめてからシャッターを 1 回押す。終わったら露出補正を元の値に戻す
+  - スクリプトは、テストの前後に `Shots.json` を端末から取り出し、記録がちょうど 1 件増え、その露出補正が画面で合わせた値と一致することを確かめる。通ると `OK: 1 shot added …` を出す
+  - 別の値で試すときは `make device-test THIRDS=-1`（⅓ 段の数で、-9 から 9）
+  - 撮った写真はふつうの撮影と同じく写真ライブラリに入る。要らなければ写真アプリで消す
+  - シミュレータではカメラがないので skip になる
+- 実行中は iPhone のロックを解除したままにする。ロック中だと `xcodebuild` は 15 分ほど待ってから「Lost pending connection to the test runner before launch」で失敗するので、スクリプトは始める前にロックを確かめて止まる。テストの間（数分）は自動ロックを切っておくと確実
+- 初回の準備
+  - アプリと同じ開発元（Personal Team）でテストランナー（`FilmSimUITests-Runner`）も署名される。`make device` が通る端末なら、追加の設定は要らなかった（2026-12-02、iPhone 18 Pro Max、iOS 27.2）
+  - カメラと写真の許可を聞かれたら、テストが「許可」を押す。すでに答えてあれば何も出ない
+  - 初めてランナーを起動するときは、端末の準備で数分かかることがある
+- 失敗したとき
+  - 結果は `ios/build/DeviceSmoke/<日時>.xcresult` に残る。`open` で Xcode に開くと、どの手順で止まったかと、そのときの画面が見られる。端末なしで要点だけ見るなら `xcrun xcresulttool get test-results tests --path <xcresult>`
+  - テストが失敗すると、`xcodebuild` は端末の診断情報を最大 10 分集めてから終わる。待たずに止めてよい
+  - `Shots.json check failed` は、テストは通ったが記録が増えなかったか、値が違ったということ。シャッターが撮影を始めなかったときもこちらで分かる

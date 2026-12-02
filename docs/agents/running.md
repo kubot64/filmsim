@@ -23,6 +23,8 @@
 
 - `make device` で、Debug ビルド、インストール、起動までを 1 回で行う（`scripts/install_device.sh`）。チーム ID と端末の UDID は、リポジトリ直下の `.device.env`（commit しない）に書く
 - 失敗したときは、スクリプトが人のすることを返す。iPhone が見えない（ロック解除、データを送れるケーブル、「このコンピュータを信頼」）、ロック中で起動できない（ロックを解除してアイコンをタップ）、開発元を信頼していない（設定 → 一般 → VPN とデバイス管理）
+- 設定の値（UserDefaults）は、起動引数で渡せる。`--` のあとに書く（ないと devicectl が自分の引数と読んで失敗する）。その起動のあいだだけ効く。たとえば、端末にも残す設定で起動し直して撮ってもらうとき：
+  `xcrun devicectl device process launch --device <udid> --terminate-existing com.morikubo.FilmSim -- -keepCapturesForMac YES -saveDNG YES -saveIPhonePhoto YES`
 - `make device CONSOLE=1` は起動したまま、アプリの標準出力（`print`）を流す。動きを追うときは一時的に `print("DBG …")` を足し、バックグラウンドで流してから操作してもらい、`DBG` を grep する。commit する前に消す
 - アプリが端末に保存したファイルは Mac に取り出せる。撮影の記録（寄せた明るさ、露出補正）は次のとおり：
   `xcrun devicectl device copy from --device <udid> --domain-type appDataContainer --domain-identifier com.morikubo.FilmSim --source "Library/Application Support/Shots.json" --destination <保存先>`
@@ -30,13 +32,13 @@
 
 ## 実機のスモークテスト（XCUITest）
 
-カメラと写真ライブラリを通る撮影を、接続した iPhone で 1 枚撮って確かめる（#123）。UI テストのターゲットは `ios/project.yml` の `FilmSimUITests`、同じ名前のスキームで回る。
+カメラと写真ライブラリを通る撮影を、接続した iPhone で確かめる（#123、#45）。UI テストのターゲットは `ios/project.yml` の `FilmSimUITests`、同じ名前のスキームで回る。何を撮り、何を確かめるかは `DeviceSmokeTests` と `scripts/device_smoke.sh` の先頭のコメントにある。
 
-- `make device-test` で、ビルド、インストール、テスト、`Shots.json` の比較までを 1 回で行う（`scripts/device_smoke.sh`）。チーム ID と UDID は `make device` と同じ `.device.env` から読む
-  - テストは Irocam を起動し、シャッターが有効になるのを待ち、露出補正の目盛りをタップして +⅔ に合わせ、表示を確かめてからシャッターを 1 回押す。終わったら露出補正を元の値に戻す
-  - スクリプトは、テストの前後に `Shots.json` を端末から取り出し、記録がちょうど 1 件増え、その露出補正が画面で合わせた値と一致することを確かめる。通ると `OK: 1 shot added …` を出す
-  - 別の値で試すときは `make device-test THIRDS=-1`（⅓ 段の数で、-9 から 9）
-  - 撮った写真はふつうの撮影と同じく写真ライブラリに入る。要らなければ写真アプリで消す
+- `make device-test` で、ビルド、インストール、テスト、Mac 側の確かめまでを 1 回で行う（`scripts/device_smoke.sh`）。チーム ID と UDID は `make device` と同じ `.device.env` から読む。通ると `OK: 2 shots added …` を出す
+  - iPhone は縦に立てて動かさず、暗い所と明るい所の両方が前面にも背面にも映る向きに置く。露出の確かめは画面の明るさで見るので、一様な場面（伏せて置くなど）では skip になる
+  - 別の露出補正で試すときは `make device-test THIRDS=-1`（⅓ 段の数で、-9 から 9）
+  - テストを 1 つだけ回すときは `make device-test ONLY=testFrontCameraShot`。Mac 側の確かめは飛ばし、テストが `XCTAttachment` で付けたスクリーンショットなどを `ios/build/DeviceSmoke/<日時>-attachments/` に取り出す（通ったテストでは `lifetime = .keepAlways` のものだけ残る）。使い捨ての確かめは、`FilmSimUITests` にテストのクラスを一時的に足して `ONLY=<クラス>/<メソッド>` で回し、commit する前に消す
+  - 撮った写真は、iPhone の写真と一緒に写真ライブラリと端末のフォルダ（`pull_captures.sh` で取り出せる）に入る。要らなければ写真アプリで消す
   - シミュレータではカメラがないので skip になる
 - 実行中は iPhone のロックを解除したままにする。ロック中だと `xcodebuild` は 15 分ほど待ってから「Lost pending connection to the test runner before launch」で失敗するので、スクリプトは始める前にロックを確かめて止まる。テストの間（数分）は自動ロックを切っておくと確実
 - 初回の準備
@@ -46,4 +48,4 @@
 - 失敗したとき
   - 結果は `ios/build/DeviceSmoke/<日時>.xcresult` に残る。`open` で Xcode に開くと、どの手順で止まったかと、そのときの画面が見られる。端末なしで要点だけ見るなら `xcrun xcresulttool get test-results tests --path <xcresult>`
   - テストが失敗すると、`xcodebuild` は端末の診断情報を最大 10 分集めてから終わる。待たずに止めてよい
-  - `Shots.json check failed` は、テストは通ったが記録が増えなかったか、値が違ったということ。シャッターが撮影を始めなかったときもこちらで分かる
+  - `Device check failed` は、テストは通ったが、記録が増えなかったか、値が違ったか、写真の形や向きが違ったということ。シャッターが撮影を始めなかったときもこちらで分かる

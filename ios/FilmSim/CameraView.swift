@@ -8,6 +8,8 @@ import SwiftUI
 /// thumbnail, shutter and exposure compensation. The screen is portrait-locked; held sideways,
 /// everything stays where it is and only labels and icons turn (like the system Camera app).
 /// Taking a photo darkens the preview for a moment. Volume buttons take one too (iOS 17.2+).
+/// The accessibility identifiers (`shutter`, `exposureButton`, `exposureDial`, `thumbnail`) are
+/// how FilmSimUITests finds the controls; the labels change with the value and are for VoiceOver.
 struct CameraView: View {
     @StateObject private var camera = CameraController()
     @ObservedObject private var recipes = RecipeStore.shared
@@ -186,6 +188,7 @@ struct CameraView: View {
             thumbnailImage
         }
         .accessibilityLabel(camera.isDeveloping ? "現像中。撮った写真を見る" : "撮った写真を見る")
+        .accessibilityIdentifier("thumbnail")
     }
 
     private var thumbnailImage: some View {
@@ -217,6 +220,7 @@ struct CameraView: View {
         }
         .disabled(!camera.isReady)
         .accessibilityLabel("シャッター")
+        .accessibilityIdentifier("shutter")
     }
 
     /// Capture-time exposure compensation. Pressing it swaps the recipe strip for the dial;
@@ -240,6 +244,7 @@ struct CameraView: View {
         .disabled(!camera.isReady)
         .accessibilityLabel("露出補正 \(ExposureCompensation.label(camera.exposureBias))")
         .accessibilityHint("押すと目盛りで変えられる")
+        .accessibilityIdentifier("exposureButton")
     }
 }
 
@@ -364,6 +369,7 @@ private struct ExposureDial: View {
         .accessibilityElement()
         .accessibilityLabel("露出補正")
         .accessibilityValue(ExposureCompensation.label(value))
+        .accessibilityIdentifier("exposureDial")
         .accessibilityAdjustableAction { direction in
             let step = direction == .increment ? 1 : -1
             let next = ExposureCompensation.thirds(value) + step

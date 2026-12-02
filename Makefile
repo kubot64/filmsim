@@ -1,6 +1,6 @@
 export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 
-.PHONY: test test-py test-swift lint lint-py lint-swift fmt xcode ci luts fixtures archive device
+.PHONY: test test-py test-swift lint lint-py lint-swift fmt xcode ci luts fixtures archive device device-test
 
 test: test-py test-swift
 
@@ -33,6 +33,11 @@ luts:
 # CONSOLE=1 stays attached and prints the app's stdout.
 device:
 	bash scripts/install_device.sh
+
+# One photo on the connected iPhone through the UI test, checked against Shots.json (scripts/device_smoke.sh).
+# THIRDS=-1 sets −⅓ EV on the dial instead of the default +⅔.
+device-test:
+	bash scripts/device_smoke.sh
 
 # Python outputs the Swift tests compare against (research/filmsim/fixtures.py).
 fixtures:

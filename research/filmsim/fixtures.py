@@ -6,8 +6,9 @@ to this code over the whole input range instead of a few hand-copied points (doc
 Rewrite it with `make fixtures`; tests/test_fixtures.py fails while it is stale.
 
 Inputs are draws from the Generator or literals. Do not pass those draws through powers or
-trigonometry: libm differs by a ulp across machines, and `make fixtures` would rewrite this
-file even though the transforms did not change.
+trigonometry: libm differs by a ulp across machines. Outputs do go through them, so
+`make fixtures` keeps every committed case that is still within ULP_TOLERANCE
+(`keep_unchanged`), and only a changed transform shows up in the diff.
 
 Each transform is a list of cases {"in": [...], "params": [...], "out": [...]}. "params" is
 only present when the transform takes parameters (tone curve: highlight, shadow).
@@ -29,6 +30,10 @@ from .tone import tone_curve, x_series_shoulder
 
 PATH = Path(__file__).parents[1] / "tests/fixtures/transforms.json"
 SEED = 97
+
+# "params" and "out" can differ by a ulp across machines (log10, pow, cos, and low + range * u).
+# Values this close count as unchanged, far below the Swift tests' tolerances.
+ULP_TOLERANCE = 1e-12
 
 # Highlight and shadow as the develop screen offers them (DevelopView: -2...4, step 1).
 TONE_RANGE = (-2.0, 4.0)
@@ -129,6 +134,31 @@ def build() -> dict:
     transforms["preview_saturation"] = _cases(rgb, out, k)
 
     return {"seed": SEED, "transforms": transforms}
+
+
+def _same_case(fresh: dict, committed: dict) -> bool:
+    if fresh.keys() != committed.keys() or fresh["in"] != committed["in"]:
+        return False
+    return all(
+        np.allclose(fresh[key], committed[key], rtol=0, atol=ULP_TOLERANCE)
+        for key in ("params", "out")
+        if key in fresh
+    )
+
+
+def keep_unchanged(fresh: dict, committed: dict) -> dict:
+    """`fresh`, with each case taken from `committed` where it is the same within ULP_TOLERANCE."""
+    kept = {"seed": fresh["seed"], "transforms": {}}
+    old_transforms = (
+        committed.get("transforms", {}) if committed.get("seed") == fresh["seed"] else {}
+    )
+    for name, cases in fresh["transforms"].items():
+        old = old_transforms.get(name, [])
+        kept["transforms"][name] = [
+            old[i] if i < len(old) and _same_case(case, old[i]) else case
+            for i, case in enumerate(cases)
+        ]
+    return kept
 
 
 def dumps(fixtures: dict) -> str:

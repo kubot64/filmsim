@@ -16,6 +16,10 @@ single-context 構成で、リポジトリ直下に `CONTEXT.md` と `docs/adr/`
 
 研究側の Python を正とし、Swift に写す。Core とアプリの境界、テスト、言葉、コミットの約束は `docs/agents/coding.md`。
 
+### Running
+
+シミュレータや iPhone で動かして確かめるとき（設定の値を渡す、`make device`、端末のログやファイルを読む）は `docs/agents/running.md`。
+
 ## ドキュメント
 
 同じことを 2 か所に書かない。書く場所は中身の種類で決まる。

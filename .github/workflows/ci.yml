@@ -43,6 +43,9 @@ jobs:
         run: make lint-swift
       - name: Test
         run: make test-swift
+        env:
+          # MetalKernelTests skip when the Mac has no Metal toolchain; CI must run them.
+          FILMSIM_REQUIRE_METAL: "1"
 
   ios-app:
     name: ios-app

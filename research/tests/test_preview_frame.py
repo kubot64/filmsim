@@ -5,12 +5,14 @@ import pytest
 
 from filmsim import P3_D65
 from filmsim.preview_frame import (
+    PREVIEW_SATURATION,
     block_means,
     frame_color_space,
     gap_by_level,
     match_stops,
     pair_shots,
     rotate_upright,
+    scale_saturation,
     srgb_to_linear,
 )
 
@@ -112,3 +114,23 @@ def test_match_stops_is_limited_and_zero_for_black():
     assert match_stops(frame, frame * 2.0**-9, P3_D65) == pytest.approx(4.0)
     assert match_stops(frame, frame * 2.0**9, P3_D65) == pytest.approx(-4.0)
     assert match_stops(np.zeros_like(frame), frame, P3_D65) == 0.0
+
+
+def test_scale_saturation_keeps_luminance_and_greys():
+    from filmsim.anchor import luminance
+
+    rng = np.random.default_rng(8)
+    rgb = rng.random((50, 3))
+    out = scale_saturation(rgb, 0.9, P3_D65)
+    np.testing.assert_allclose(luminance(out, P3_D65), luminance(rgb, P3_D65), atol=1e-12)
+    grey = np.full((1, 3), 0.3)
+    np.testing.assert_allclose(scale_saturation(grey, 0.5, P3_D65), grey, atol=1e-12)
+    np.testing.assert_allclose(scale_saturation(rgb, 1.0, P3_D65), rgb, atol=1e-12)
+    # Chroma (distance from its grey) scales by k.
+    y = luminance(rgb, P3_D65)[:, None]
+    np.testing.assert_allclose(out - y, (rgb - y) * 0.9, atol=1e-12)
+
+
+def test_preview_saturation_matches_swift():
+    # Locked to PreviewColorTests.testSaturationIsTheResearchValue.
+    assert PREVIEW_SATURATION == 0.9

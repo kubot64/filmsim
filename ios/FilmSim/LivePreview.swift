@@ -9,8 +9,9 @@ import os
 
 /// Draws camera frames through the film simulation for the live preview (#50).
 ///
-/// The goal is the look, not a match with the saved HEIC: frames are the camera's processed
-/// video, not RAW, so tone and highlights differ. Grain is scaled to the preview size (#58).
+/// Frames are the camera's processed video, not RAW, so they cannot match the saved HEIC exactly.
+/// The photo takes the preview's brightness (`BrightnessMatch`) and the preview takes the photo's
+/// saturation (`PreviewColor`) (#92). Grain is scaled to the preview size (#58).
 /// Frames arrive in the sensor-native orientation and get the same focal-length crop as the
 /// develop step (`croppedThreeByTwo`), then a 90° clockwise turn into the portrait view
 /// (`PreviewGeometry`).
@@ -135,9 +136,11 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             mtlTextureProvider: { drawable.texture }
         )
         let grainScale = PreviewGeometry.grainPixelScale(previewSize: size, focalLength: focalLength)
+        // Toned down towards the photo's saturation (`PreviewColor`, #92) before the look.
         if let pipeline,
             let looked = pipeline.render(
-                image, recipe: recipe, exposureCompensation: compensation, grainPixelScale: grainScale)
+                PreviewColor.apply(to: image), recipe: recipe, exposureCompensation: compensation,
+                grainPixelScale: grainScale)
         {
             image = looked
             destination.colorSpace = Self.linearP3

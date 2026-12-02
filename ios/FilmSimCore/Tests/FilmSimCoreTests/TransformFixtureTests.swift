@@ -57,6 +57,12 @@ final class TransformFixtureTests: XCTestCase {
         }
     }
 
+    func testPreviewSaturationMatchesPython() {
+        for c in TransformFixtures.cases("preview_saturation") {
+            assertEqual(PreviewColor.saturationMatrix(c.params?[0] ?? 1) * c.rgbIn, c.rgbOut, "\(c)")
+        }
+    }
+
     func testGrainWeightMatchesPython() {
         for c in TransformFixtures.cases("grain_weight") {
             XCTAssertEqual(Grain.weight(luminance: c.in[0]), c.out[0], accuracy: accuracy, "\(c)")

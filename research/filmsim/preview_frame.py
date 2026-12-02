@@ -87,6 +87,60 @@ def scale_saturation(rgb: np.ndarray, k: float, space: RGBSpace) -> np.ndarray:
     return y + (rgb - y) * k
 
 
+# The main camera is a 24mm equivalent; FocalLength crops a centered 3:2 from it (SensorCrop).
+WIDE_EQUIVALENT_MM = 24.0
+
+
+def crop_to_focal(img: np.ndarray, millimeters: float) -> np.ndarray:
+    """The centered 3:2 a focal length keeps, as SensorCrop.rectThreeByTwo cuts it.
+
+    Works on the long side, so an upright portrait image crops like the sensor-native one.
+    The long side keeps 24/mm of itself (all of it at 24mm or wider), shrunk to fit.
+    """
+    h, w = img.shape[:2]
+    long_side, short_side = max(h, w), min(h, w)
+    keep_long = long_side * min(1.0, WIDE_EQUIVALENT_MM / millimeters)
+    keep_short = keep_long * 2 / 3
+    if keep_short > short_side:
+        keep_short = short_side
+        keep_long = min(long_side, keep_short * 3 / 2)
+    rows, cols = (keep_long, keep_short) if h >= w else (keep_short, keep_long)
+    top, left = round((h - rows) / 2), round((w - cols) / 2)
+    return img[top : top + round(rows), left : left + round(cols)]
+
+
+@dataclass(frozen=True)
+class ColorGap:
+    """Photo against frame over mid-tone blocks: log2 ratio shifts of R/G and B/G, and the
+    photo's chroma (distance from its own grey) as a share of the frame's."""
+
+    red_green: float
+    blue_green: float
+    saturation: float
+
+
+def color_gaps(
+    frame_rgb: np.ndarray, photo_rgb: np.ndarray, space: RGBSpace, mid: tuple[float, float]
+) -> ColorGap:
+    """`frame_rgb` and `photo_rgb` are (..., 3) linear block means of the same picture, the photo
+    already at the frame's brightness. Blocks whose frame luminance is outside `mid` are left out,
+    and saturation looks only at blocks with some colour (chroma above 0.08)."""
+    f = np.reshape(frame_rgb, (-1, 3)).astype(np.float64)
+    p = np.reshape(photo_rgb, (-1, 3)).astype(np.float64)
+    fy, py = luminance(f, space), luminance(p, space)
+    ok = (fy >= mid[0]) & (fy < mid[1]) & np.all(f > 0, axis=1) & np.all(p > 0, axis=1)
+    if not ok.any():
+        return ColorGap(float("nan"), float("nan"), float("nan"))
+    f, p, fy, py = f[ok], p[ok], fy[ok], py[ok]
+    rg = float(np.median(np.log2((p[:, 0] / p[:, 1]) / (f[:, 0] / f[:, 1]))))
+    bg = float(np.median(np.log2((p[:, 2] / p[:, 1]) / (f[:, 2] / f[:, 1]))))
+    fc = np.linalg.norm(f / fy[:, None] - 1, axis=1)
+    pc = np.linalg.norm(p / py[:, None] - 1, axis=1)
+    coloured = fc > 0.08
+    sat = float(np.median(pc[coloured] / fc[coloured])) if coloured.any() else float("nan")
+    return ColorGap(rg, bg, sat)
+
+
 # The photo is brought to the preview's brightness by at most this many stops either way.
 MATCH_LIMIT_STOPS = 4.0
 # Grid for the brightness match (short side x long side): block means first, so noise and the

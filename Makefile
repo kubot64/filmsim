@@ -1,6 +1,6 @@
 export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 
-.PHONY: test test-py test-swift lint lint-py lint-swift fmt xcode ci luts fixtures archive
+.PHONY: test test-py test-swift lint lint-py lint-swift fmt xcode ci luts fixtures archive device
 
 test: test-py test-swift
 
@@ -28,6 +28,11 @@ xcode:
 
 luts:
 	bash scripts/fetch_luts.sh
+
+# Debug build on the connected iPhone (scripts/install_device.sh; TEAM and DEVICE in .device.env).
+# CONSOLE=1 stays attached and prints the app's stdout.
+device:
+	bash scripts/install_device.sh
 
 # Python outputs the Swift tests compare against (research/filmsim/fixtures.py).
 fixtures:

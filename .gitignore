@@ -19,6 +19,9 @@ ios/**/DerivedData/
 ios/build/
 *.xcuserstate
 
+# Local device settings for `make device` (scripts/install_device.sh)
+.device.env
+
 # macOS
 .DS_Store
 ios/FilmSim/LUTs/*.cube

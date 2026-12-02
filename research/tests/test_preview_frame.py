@@ -7,6 +7,8 @@ from filmsim import P3_D65
 from filmsim.preview_frame import (
     PREVIEW_SATURATION,
     block_means,
+    color_gaps,
+    crop_to_focal,
     frame_color_space,
     gap_by_level,
     match_stops,
@@ -134,3 +136,28 @@ def test_scale_saturation_keeps_luminance_and_greys():
 def test_preview_saturation_matches_swift():
     # Locked to PreviewColorTests.testSaturationIsTheResearchValue.
     assert PREVIEW_SATURATION == 0.9
+
+
+def test_crop_to_focal_keeps_the_centered_three_by_two():
+    sensor = np.zeros((3024, 4032))  # 4:3, wide side along x
+    out = crop_to_focal(sensor, 35)
+    assert out.shape == (round(4032 * 24 / 35 * 2 / 3), round(4032 * 24 / 35))
+    # Upright portrait: the same share of the long side.
+    assert crop_to_focal(sensor.T, 35).shape == out.shape[::-1]
+    # At 24mm the 3:2 of a 4:3 sensor keeps the whole width.
+    assert crop_to_focal(sensor, 24).shape == (2688, 4032)
+    # Centered.
+    img = np.arange(12 * 18).reshape(12, 18)
+    assert crop_to_focal(img, 48)[0, 0] == img[3, 4]
+
+
+def test_color_gaps_reads_white_balance_and_saturation():
+    rng = np.random.default_rng(3)
+    frame = rng.uniform(0.05, 0.3, (200, 3))
+    photo = frame * np.array([1.0, 1.0, 2.0**0.2])  # bluer by 0.2 stops
+    gap = color_gaps(frame, photo, P3_D65, (0.0, 1.0))
+    assert gap.red_green == pytest.approx(0.0, abs=1e-12)
+    assert gap.blue_green == pytest.approx(0.2, abs=1e-12)
+    duller = scale_saturation(frame, 0.8, P3_D65)
+    assert color_gaps(frame, duller, P3_D65, (0.0, 1.0)).saturation == pytest.approx(0.8, abs=1e-9)
+    assert np.isnan(color_gaps(frame, frame, P3_D65, (5.0, 6.0)).saturation)

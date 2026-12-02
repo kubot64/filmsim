@@ -30,6 +30,8 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
     /// The dial's capture-time compensation in EV, applied like the develop step does (#65).
     private var exposureCompensation = 0.0
     private var focalLength = FocalLength.stored()
+    /// The front camera's preview is flipped like a mirror (`livePreviewFrame`, #45).
+    private var mirrored = false
     /// Drawn once per camera frame. The camera drops below 30fps when exposure reaches about 1/30s
     /// (a dark metering point), and a fixed 30fps redraw then repeats frames unevenly and judders.
     weak var view: MTKView?
@@ -82,6 +84,10 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
         lock.withLock { self.focalLength = focalLength }
     }
 
+    func setMirrored(_ mirrored: Bool) {
+        lock.withLock { self.mirrored = mirrored }
+    }
+
     func captureOutput(
         _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
     ) {
@@ -114,8 +120,8 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        let (frame, pipeline, recipe, focalLength, compensation) = lock.withLock {
-            (self.frame, self.pipeline, self.recipe, self.focalLength, self.exposureCompensation)
+        let (frame, pipeline, recipe, focalLength, compensation, mirrored) = lock.withLock {
+            (self.frame, self.pipeline, self.recipe, self.focalLength, self.exposureCompensation, self.mirrored)
         }
         let size = view.drawableSize
         guard let frame, size.width > 0, size.height > 0,
@@ -124,7 +130,7 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
         else { return }
 
         // Scale down before the look so the kernels run at screen size, not sensor size.
-        var image = frame.livePreviewFrame(focalLength: focalLength, filling: size)
+        var image = frame.livePreviewFrame(focalLength: focalLength, filling: size, mirrored: mirrored)
 
         // The pipeline's output is BT.709-gamma codes that are written as they are, like `Developer`
         // retags them as sRGB. The plain frame is converted to sRGB instead.

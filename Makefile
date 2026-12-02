@@ -16,12 +16,15 @@ lint-py:
 	cd research && uv run ruff check . && uv run ruff format --check .
 
 # `swift format` ships with the Xcode toolchain (CI uses the same Xcode as local builds); .swift-format at the root holds the settings.
+# Only the Swift files git tracks or would track: a build folder under ios/ (gitignored) holds generated ones.
+SWIFT_FILES = git ls-files -z --cached --others --exclude-standard -- 'ios/*.swift'
+
 lint-swift:
-	swift format lint --strict --recursive --parallel ios
+	$(SWIFT_FILES) | xargs -0 swift format lint --strict --parallel
 
 fmt:
 	cd research && uv run ruff check --fix . && uv run ruff format .
-	swift format --in-place --recursive --parallel ios
+	$(SWIFT_FILES) | xargs -0 swift format --in-place --parallel
 
 xcode:
 	cd ios && xcodegen generate
@@ -34,8 +37,9 @@ luts:
 device:
 	bash scripts/install_device.sh
 
-# One photo on the connected iPhone through the UI test, checked against Shots.json (scripts/device_smoke.sh).
-# THIRDS=-1 sets −⅓ EV on the dial instead of the default +⅔.
+# Photos with both cameras and the metering check on the connected iPhone, checked on the Mac
+# (scripts/device_smoke.sh). THIRDS=-1 sets −⅓ EV on the dial instead of the default +⅔.
+# ONLY=<test> runs one UI test and exports what it attached.
 device-test:
 	bash scripts/device_smoke.sh
 
@@ -48,7 +52,7 @@ fixtures:
 # are not blocked on the Linux Python job.
 ci: luts
 	cd research && uv sync --locked && uv run ruff check . && uv run ruff format --check . && uv run pytest -q -rs
-	swift format lint --strict --recursive --parallel ios
+	$(SWIFT_FILES) | xargs -0 swift format lint --strict --parallel
 	cd ios/FilmSimCore && swift test
 	cd ios && xcodegen generate && xcodebuild -project FilmSim.xcodeproj -scheme FilmSim -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build -quiet
 	cd ios && xcodebuild -project FilmSim.xcodeproj -scheme FilmSim -destination 'generic/platform=iOS Simulator' -configuration Release CODE_SIGNING_ALLOWED=NO build -quiet

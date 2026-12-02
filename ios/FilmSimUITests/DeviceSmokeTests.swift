@@ -1,12 +1,19 @@
 import FilmSimCore
 import XCTest
 
-/// Takes one photo on a connected iPhone with the exposure compensation changed (#123).
+/// Checks on a connected iPhone that need its cameras (#123, #45). Run by scripts/device_smoke.sh
+/// (`make device-test`), which checks on the Mac what the shots left behind:
 ///
-/// Run by scripts/device_smoke.sh (`make device-test`), which compares Shots.json before and after
-/// on the Mac: one record must be added, with the compensation this test set on the screen. The
-/// target comes from the script as `TEST_RUNNER_FILMSIM_EXPOSURE_THIRDS` (xcodebuild drops the
-/// prefix), in thirds of a stop; +⅔ when unset. The compensation the phone had before is put back.
+/// - `testFrontCameraShot` takes one photo with the front camera.
+/// - `testShotRecordsExposureCompensationShownOnScreen` takes one with the back camera and the
+///   exposure compensation changed. Its record in Shots.json must have the compensation set here.
+///   The target comes from the script as `TEST_RUNNER_FILMSIM_EXPOSURE_THIRDS` (xcodebuild drops
+///   the prefix), in thirds of a stop; +⅔ when unset. The compensation the phone had is put back.
+/// - `testTappingADarkSpotBrightensThePicture` takes none.
+///
+/// XCTest runs them in that (alphabetical) order, so the front shot's record comes first. Shots keep
+/// their files for the Mac with the iPhone's own photo beside them (Settings → 開発用), so the script
+/// can check that each photo is turned like the iPhone's.
 @MainActor
 final class DeviceSmokeTests: XCTestCase {
     private let app = XCUIApplication()
@@ -25,9 +32,22 @@ final class DeviceSmokeTests: XCTestCase {
         #endif
     }
 
+    func testFrontCameraShot() throws {
+        launchKeepingCaptures()
+        let shutter = app.buttons["shutter"]
+        try waitForShutter(shutter)
+        try switchCamera(toFront: true)
+        let thumbnail = app.buttons["thumbnail"]
+        shutter.tap()
+        allowPermissionPrompts()
+        XCTAssertTrue(
+            thumbnail.waitFor(label: "撮った写真を見る", timeout: 90),
+            "the shot was not developed and saved in time")
+    }
+
     func testShotRecordsExposureCompensationShownOnScreen() throws {
         let target = try targetThirds()
-        app.launch()
+        launchKeepingCaptures()
 
         let shutter = app.buttons["shutter"]
         let exposureButton = app.buttons["exposureButton"]
@@ -59,6 +79,107 @@ final class DeviceSmokeTests: XCTestCase {
         XCTAssertTrue(
             thumbnail.waitFor(label: "撮った写真を見る", timeout: 90),
             "the shot was not developed and saved in time")
+    }
+
+    /// Metering a dark spot must brighten the picture more than metering a bright one, with both
+    /// cameras. The front camera's frames come turned, and a wrong mapping metered somewhere else (#45).
+    /// Measured on screenshots, so it needs a scene with dark and bright parts in view.
+    func testTappingADarkSpotBrightensThePicture() throws {
+        app.launch()
+        let shutter = app.buttons["shutter"]
+        try waitForShutter(shutter)
+        for front in [false, true] {
+            try switchCamera(toFront: front)
+            try checkMetering(front ? "front" : "back")
+        }
+    }
+
+    /// Debug settings for this launch only: the photos also go into the app's folder for the Mac,
+    /// with the iPhone's own photo beside each (`AppPreferences`).
+    private func launchKeepingCaptures() {
+        app.launchArguments += ["-keepCapturesForMac", "YES", "-saveIPhonePhoto", "YES"]
+        app.launch()
+    }
+
+    private func switchCamera(toFront front: Bool) throws {
+        let button = app.buttons["switchCamera"]
+        let wanted = front ? "背面カメラに切り替える" : "前面カメラに切り替える"
+        guard button.label != wanted else { return }
+        XCTAssertTrue(button.exists, "no camera switch: the phone has no front camera?")
+        button.tap()
+        XCTAssertTrue(button.waitFor(label: wanted, timeout: 10), "the camera did not switch")
+        try waitForShutter(app.buttons["shutter"])
+    }
+
+    /// Cells of the preview, as fractions of the screen, clear of the top bar and the controls.
+    private let meteringCells: [CGPoint] = (0..<4).flatMap { row in
+        (0..<3).map { col in CGPoint(x: 0.2 + Double(col) * 0.3, y: 0.16 + Double(row) * 0.15) }
+    }
+
+    private func checkMetering(_ camera: String) throws {
+        // From the same start each time: metered at the centre, with exposure settled.
+        tap(CGPoint(x: 0.5, y: 0.41))
+        sleep(2)
+        let before = cellLuma(screenshot(named: "\(camera) metered at the centre"))
+        let darkest = meteringCells[before.indices.min { before[$0] < before[$1] }!]
+        let brightest = meteringCells[before.indices.max { before[$0] < before[$1] }!]
+        guard before.max()! - before.min()! > 30 else {
+            throw XCTSkip("the \(camera) camera sees too flat a scene to meter (cells \(before.map(Int.init)))")
+        }
+        tap(darkest)
+        sleep(2)
+        let afterDark = mean(cellLuma(screenshot(named: "\(camera) metered at the darkest cell")))
+        tap(brightest)
+        sleep(2)
+        let afterBright = mean(cellLuma(screenshot(named: "\(camera) metered at the brightest cell")))
+        // Measured 109 against 81 with the front camera, and 102 against 116 before the fix (#45).
+        XCTAssertGreaterThan(
+            afterDark, afterBright + 5,
+            "\(camera): metering the darkest cell \(darkest) should brighten the picture more than the brightest "
+                + "\(brightest); cells before \(before.map(Int.init))")
+    }
+
+    private func tap(_ point: CGPoint) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: point.x, dy: point.y)).tap()
+    }
+
+    /// Also attached to the result, which keeps it only when the test fails.
+    private func screenshot(named name: String) -> CGImage {
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        add(attachment)
+        return shot.image.cgImage!
+    }
+
+    /// Mean luma (0–255) of a patch around each cell, on a screenshot scaled down to 90×195.
+    private func cellLuma(_ image: CGImage) -> [Double] {
+        let w = 90
+        let h = 195
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        let context = CGContext(
+            data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return meteringCells.map { cell in
+            // The bitmap's first row is the image's top row, so y counts from the top like the tap.
+            let cx = Int(cell.x * Double(w))
+            let cy = Int(cell.y * Double(h))
+            var sum = 0.0
+            var count = 0.0
+            for y in max(0, cy - 10)..<min(h, cy + 10) {
+                for x in max(0, cx - 12)..<min(w, cx + 12) {
+                    let i = (y * w + x) * 4
+                    sum += 0.2126 * Double(pixels[i]) + 0.7152 * Double(pixels[i + 1]) + 0.0722 * Double(pixels[i + 2])
+                    count += 1
+                }
+            }
+            return sum / count
+        }
+    }
+
+    private func mean(_ values: [Double]) -> Double {
+        values.reduce(0, +) / Double(values.count)
     }
 
     private func targetThirds() throws -> Int {

@@ -41,7 +41,7 @@ def test_tone_curve_rises_from_black_towards_white():
     assert tone_curve(0.0) == 0.0
     assert np.all(np.diff(y) > 0)
     assert np.all(y < 1)
-    assert y[STOPS == 5.0][0] > 0.95  # five stops over mid-grey is nearly white
+    assert y[STOPS == 5.0][0] > 0.95
 
 
 def test_mid_tone_slope_follows_the_contrast():

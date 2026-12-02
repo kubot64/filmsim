@@ -43,7 +43,7 @@ def test_keep_unchanged_keeps_ulp_noise_and_takes_real_changes():
         "transforms": {
             "t": [
                 {"in": [0.5], "out": [2.0291288714456965]},  # a ulp away: keep the committed text
-                {"in": [0.25], "out": [1.5]},  # the transform changed: take the new value
+                {"in": [0.25], "out": [1.5]},
             ],
             "new": [{"in": [1.0], "params": [0.9], "out": [3.0]}],
         },

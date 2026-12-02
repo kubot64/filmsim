@@ -9,7 +9,6 @@ import simd
 /// makes it (ADR 0001), so it is the preview that moves. White balance differs with the light
 /// (research/notes/preview-vs-photo-match.md) and is left as it is.
 public enum PreviewColor {
-    /// The frame's saturation is scaled by this.
     public static let saturation = 0.9
 
     /// Linear RGB in `space` moved towards (k < 1) or away from the grey of its own luminance:

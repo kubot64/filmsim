@@ -23,7 +23,6 @@ enum DevelopSaveResult {
         }
     }
 
-    /// Japanese status text for the camera and develop screens.
     var message: String {
         switch self {
         case .permissionDenied:
@@ -95,7 +94,6 @@ final class Developer {
     ])
     private var kernels: Pipeline.Kernels?
     private var luts: [FilmSimulation: CubeLUT] = [:]
-    /// Bundle resource was not found.
     private var missingLUTs: Set<FilmSimulation> = []
     /// Bundle resource existed but `CubeLUT(contentsOf:)` failed; value is the load error text.
     private var unreadableLUTs: [FilmSimulation: String] = [:]

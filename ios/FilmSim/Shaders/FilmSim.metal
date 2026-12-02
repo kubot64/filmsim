@@ -27,8 +27,8 @@ extern "C" {
             return float4(clamp(float3(flog2(lin.r), flog2(lin.g), flog2(lin.b)), 0.0f, 1.0f), s.a);
         }
 
-        // research/filmsim/tone.py x_series_shoulder — lifts luma above `knee` toward luma^`gamma`,
-        // scales RGB by the luma ratio so hue stays put. Below knee and at 1.0 nothing moves.
+        // `x_series_shoulder` in research/filmsim/tone.py. Preserves hue before clipping.
+        // Luma at or below `knee` and at 1.0 is unchanged.
         float4 xSeriesShoulder(sample_t s, float knee, float gamma) {
             float3 c = clamp(s.rgb, 0.0f, 1.0f);
             float y = dot(c, BT709_LUMA);
@@ -38,8 +38,8 @@ extern "C" {
             return float4(clamp(c * (lifted / y), 0.0f, 1.0f), s.a);
         }
 
-        // research/filmsim/hue.py x_series_warm_hue — Provia only. Turns the BT.709 Cb/Cr angle
-        // by up to `degrees` around `center` (raised cosine, width `width`); Y' and chroma length stay put.
+        // `x_series_warm_hue` in research/filmsim/hue.py, used only for Provia. Angles are in degrees.
+        // Hues outside `center ± width` stay fixed. Preserves BT.709 Y' and chroma length before clipping.
         float4 xSeriesWarmHue(sample_t s, float degrees, float center, float width) {
             float3 c = clamp(s.rgb, 0.0f, 1.0f);
             const float kr = BT709_LUMA.x, kg = BT709_LUMA.y, kb = BT709_LUMA.z;
@@ -47,7 +47,7 @@ extern "C" {
             float y = kr * c.r + kg * c.g + kb * c.b;
             float cb = (c.b - y) / cbScale;
             float cr = (c.r - y) / crScale;
-            // Greys have no hue; atan2(0, 0) is NaN under fast math, and rotating nothing is a no-op.
+            // Skip near-zero chroma to avoid NaN from atan2(0, 0) under fast math.
             if (cb * cb + cr * cr < 1e-12f) { return float4(c, s.a); }
             float d = atan2(cr, cb) * (180.0f / M_PI_F) - center;
             d = d - 360.0f * floor((d + 180.0f) / 360.0f);

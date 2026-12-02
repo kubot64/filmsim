@@ -19,7 +19,6 @@ def test_official_provia_maps_grey_sensibly():
     black = lut.apply(FLOG2.encode(np.zeros(3)))
     grey = lut.apply(FLOG2.encode(np.full(3, 0.18)))
     white = lut.apply(FLOG2.encode(np.full(3, 0.90)))
-    # neutral in, neutral out
     for v in (black, grey, white):
         assert np.ptp(v) < 0.03, v
     # monotonic and 18% grey lands around mid-tone in BT.709 gamma

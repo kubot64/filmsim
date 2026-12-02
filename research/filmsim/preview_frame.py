@@ -141,7 +141,6 @@ def color_gaps(
     return ColorGap(rg, bg, sat)
 
 
-# The photo is brought to the preview's brightness by at most this many stops either way.
 MATCH_LIMIT_STOPS = 4.0
 # Grid for the brightness match (short side x long side): block means first, so noise and the
 # small shift between the frame and the photo do not move the median.

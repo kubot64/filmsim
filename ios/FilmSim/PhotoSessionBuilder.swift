@@ -77,7 +77,6 @@ extension AVCapturePhotoOutput {
 }
 
 extension AVCaptureDevice {
-    /// `lockForConfiguration` / unlock around `body`.
     func withLockedConfiguration(_ body: (AVCaptureDevice) throws -> Void) throws {
         try lockForConfiguration()
         defer { unlockForConfiguration() }

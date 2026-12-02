@@ -80,7 +80,6 @@ public struct ShotLog: Codable, Equatable, Sendable {
         shots.removeAll { $0.id == id }
     }
 
-    /// Newest first, as the review screen shows them.
     public var newestFirst: [ShotRecord] { shots.reversed() }
 
     private static let encoder: JSONEncoder = {

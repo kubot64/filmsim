@@ -1,6 +1,4 @@
-"""filmsim research package.
-
-Pipeline: linear scene-referred RGB -> WB shift -> exposure anchor -> F-Gamut
+"""Pipeline: linear scene-referred RGB -> WB shift -> exposure anchor -> F-Gamut
 -> F-Log2 -> official Fujifilm LUT -> tone -> grain -> code values shown as sRGB.
 """
 

@@ -184,7 +184,6 @@ struct ReviewView: View {
         access = .allowed
     }
 
-    /// Re-reads which shots still have their HEIC and RAW in the library.
     private func refresh(showNewest: Bool) {
         available = shots.log.newestFirst.filter { $0.heicAssetID.map(Self.exists) == true }
         withRaw = Set(available.filter { $0.dngAssetID.map(Self.exists) == true }.map(\.id))
@@ -197,7 +196,6 @@ struct ReviewView: View {
         PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).count > 0
     }
 
-    /// Shares the HEIC file as saved, not a re-encoded copy.
     /// Shares what is shown: the HEIC, or the DNG while the RAW is shown, as the saved files.
     private func share() async {
         guard let shot = currentShot else { return }
@@ -307,7 +305,6 @@ private struct ShotPage: View {
     }
 }
 
-/// The system share sheet.
 private struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
 

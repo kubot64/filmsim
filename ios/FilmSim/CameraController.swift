@@ -36,7 +36,6 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var focusSettled = 0
     /// Shots taken and not yet saved or failed. The thumbnail spins while this is above zero.
     private var developingCount = 0
-    /// True while at least one shot is still becoming a saved photo.
     @Published private(set) var isDeveloping = false
 
     struct Notice: Equatable {

@@ -5,7 +5,6 @@ from filmsim.lutfit import bin_pairs, fit_lut, resample
 
 
 def smooth_look(x: np.ndarray) -> np.ndarray:
-    """A made-up look: contrast curve plus a little channel crosstalk."""
     m = np.array([[1.10, -0.07, -0.03], [-0.04, 1.06, -0.02], [-0.02, -0.08, 1.10]])
     return np.clip((x**0.9) @ m.T, 0.0, 1.0)
 

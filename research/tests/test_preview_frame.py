@@ -23,8 +23,8 @@ def test_pair_shots_matches_dng_and_preview_by_stem():
     names = [
         "FilmSim 20261201-120000-001.DNG",
         "FilmSim 20261201-120000-001 preview.PNG",
-        "FilmSim 20261201-120005-002.DNG",  # no preview frame
-        "FilmSim 20261201-120009-003 preview.png",  # no DNG
+        "FilmSim 20261201-120005-002.DNG",
+        "FilmSim 20261201-120009-003 preview.png",
         "IMG_0001.HEIC",
     ]
     pairs = pair_shots([Path(n) for n in names])
@@ -62,17 +62,16 @@ def test_block_means_covers_the_whole_image():
 
 def test_block_means_line_up_across_sizes():
     big = np.repeat(np.repeat(np.arange(12.0).reshape(3, 4), 8, axis=0), 8, axis=1)
-    small = big[::4, ::4]  # 6 x 8, the same picture
+    small = big[::4, ::4]
     np.testing.assert_allclose(block_means(big, 3, 4), block_means(small, 3, 4))
 
 
 def test_gap_by_level_reads_a_constant_and_a_level_dependent_gap():
     frame = np.array([0.01, 0.02, 0.1, 0.2, 0.5])
-    photo = frame * 4  # two stops brighter everywhere
+    photo = frame * 4
     gaps = gap_by_level(frame, photo, [0.005, 0.05, 1.0])
     assert [g.blocks for g in gaps] == [2, 3]
     assert [g.stops for g in gaps] == pytest.approx([2.0, 2.0])
-    # Dark blocks one stop brighter in the photo, bright blocks the same: the gap shows per level.
     photo = np.where(frame < 0.05, frame * 2, frame)
     assert [g.stops for g in gap_by_level(frame, photo, [0.005, 0.05, 1.0])] == pytest.approx(
         [1.0, 0.0]
@@ -107,7 +106,7 @@ def test_match_stops_brings_the_photo_to_the_frame():
 def test_match_stops_ignores_a_small_bright_patch():
     frame = np.full((48, 64, 3), 0.1)
     photo = frame.copy()
-    photo[:4, :4] = 50.0  # a light source in the corner
+    photo[:4, :4] = 50.0
     assert match_stops(frame, photo, P3_D65) == pytest.approx(0.0)
 
 
@@ -128,7 +127,6 @@ def test_scale_saturation_keeps_luminance_and_greys():
     grey = np.full((1, 3), 0.3)
     np.testing.assert_allclose(scale_saturation(grey, 0.5, P3_D65), grey, atol=1e-12)
     np.testing.assert_allclose(scale_saturation(rgb, 1.0, P3_D65), rgb, atol=1e-12)
-    # Chroma (distance from its grey) scales by k.
     y = luminance(rgb, P3_D65)[:, None]
     np.testing.assert_allclose(out - y, (rgb - y) * 0.9, atol=1e-12)
 
@@ -146,7 +144,6 @@ def test_crop_to_focal_keeps_the_centered_three_by_two():
     assert crop_to_focal(sensor.T, 35).shape == out.shape[::-1]
     # At 24mm the 3:2 of a 4:3 sensor keeps the whole width.
     assert crop_to_focal(sensor, 24).shape == (2688, 4032)
-    # Centered.
     img = np.arange(12 * 18).reshape(12, 18)
     assert crop_to_focal(img, 48)[0, 0] == img[3, 4]
 
@@ -154,7 +151,7 @@ def test_crop_to_focal_keeps_the_centered_three_by_two():
 def test_color_gaps_reads_white_balance_and_saturation():
     rng = np.random.default_rng(3)
     frame = rng.uniform(0.05, 0.3, (200, 3))
-    photo = frame * np.array([1.0, 1.0, 2.0**0.2])  # bluer by 0.2 stops
+    photo = frame * np.array([1.0, 1.0, 2.0**0.2])
     gap = color_gaps(frame, photo, P3_D65, (0.0, 1.0))
     assert gap.red_green == pytest.approx(0.0, abs=1e-12)
     assert gap.blue_green == pytest.approx(0.2, abs=1e-12)

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Fetch the official Fujifilm F-Log2 -> Film Simulation LUTs and place the ones
-# this project uses into research/luts/official/ and ios/FilmSim/LUTs/.
+# Fetch the official Fujifilm F-Log2 -> Film Simulation LUTs.
 #
 # The 10 film-simulation LUTs are only shipped in the GFX ETERNA 55 package
 # (the X100VI package contains ETERNA / ETERNA-BB / WDR only).

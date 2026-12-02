@@ -7,7 +7,7 @@
 色の変換は `research/filmsim/`（Python）と `ios/FilmSimCore/`（Swift）に同じ構成で 2 回ある。研究側が正で、Swift はその写し（[ADR 0009](../adr/0009-research-pipeline-is-the-reference.md)）。
 
 - 変換の式や定数を変えるときは、まず Python で変えて ΔE で確かめ、同じ PR で Swift（必要なら `ios/FilmSim/Shaders/FilmSim.metal`）も直す。片方だけの PR にしない
-- Swift の各ファイルの先頭コメントに、写し元の Python のモジュールか関数名を書く（例：`Same as x_series_shoulder in research/filmsim/tone.py`）
+- 研究側の Python から色変換を写した Swift ファイルの先頭コメントに、写し元のモジュールか関数名を書く（例：`Same as x_series_shoulder in research/filmsim/tone.py`）
 - 定数は出典をコメントに書く。データシートの値はそのまま写し、丸めない
 - 焼いた LUT（`ios/FilmSim/LUTs/Portra400VC_65grid.cube`）は研究側のスクリプトで作って commit する。公式 LUT は `scripts/fetch_luts.sh` が取るので commit しない。手で編集しない。モデルを変えたら焼き直す（研究側のテストが古いことを検出する）
 - 両側にある画素ごとの変換は、フィクスチャで一致を確かめる。`research/filmsim/fixtures.py` がシード固定の乱数の入力と Python の出力を `research/tests/fixtures/transforms.json` に書き、Swift の CPU 版のテスト（`TransformFixtureTests`）と Metal のテスト（`MetalKernelTests`）が全件を比べる。変換を変えたら `make fixtures` で作り直して commit する（古いままだと研究側のテストが落ちる）。Swift のテストに Python の値を手で写さない
@@ -33,6 +33,12 @@
 - 公式 LUT を要るテストは、LUT が無ければ skip にする（`scripts/fetch_luts.sh` が取れない環境でも他のテストは回す）
 - シェーダーのテスト（`MetalKernelTests`）は、Mac に Metal のツールチェーンが無ければ skip にする（`xcodebuild -downloadComponent MetalToolchain` で入る）。CI では `FILMSIM_REQUIRE_METAL=1` で必須にし、黙って抜けないようにする。ツールチェーンがあってコンパイルに失敗したときは、どこでも失敗
 - 画面の振る舞いはテストしない。代わりに `SPEC.md` を直す
+
+## コメント
+
+- 呼び出し側が守る契約（入力の単位や座標系など）、変更時に見落としやすい制約、値や判断の根拠を、関係するコードのそばに書く
+- 名前、型、処理から分かることを読み上げるだけのコメントは省く
+- 根拠の詳細が ADR や研究ノートにあるときは、そこへの参照を添える
 
 ## 言葉
 

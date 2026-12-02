@@ -274,7 +274,6 @@ struct CameraPreview: UIViewRepresentable {
         /// Latest shutter for a hardware button. The capture interaction calls this on release.
         var onHardwareShutter: (() -> Void)?
         private let metalView: MTKView
-        /// Covers the preview for a moment when a shot is taken.
         private let shutterVeil = UIView()
         /// `AVCaptureEventInteraction` once iOS is new enough to have it. Nil before 17.2.
         private var hardwareShutter: NSObject?

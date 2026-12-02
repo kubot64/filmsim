@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copy the files the Debug app kept for the Mac (Settings → 開発用 → Mac に取り出せるよう端末にも残す)
-# from the iPhone into research/samples/<folder>, over the cable.
+# from the iPhone over the cable.
 #
 # DEVICE (the iPhone's UDID) comes from the environment or .device.env, as for `make device`.
 # The folder defaults to iphone-<today>; files already there with the same name are replaced.

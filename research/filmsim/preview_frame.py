@@ -15,6 +15,9 @@ from pathlib import Path
 
 import numpy as np
 
+from filmsim.anchor import luminance
+from filmsim.gamut import RGBSpace
+
 PREVIEW_SUFFIX = " preview"
 
 
@@ -68,6 +71,33 @@ def block_means(img: np.ndarray, rows: int, cols: int) -> np.ndarray:
     heights = np.diff(np.append(np.arange(rows) * h // rows, h))
     widths = np.diff(np.append(np.arange(cols) * w // cols, w))
     return r / np.outer(heights, widths)
+
+
+# The photo is brought to the preview's brightness by at most this many stops either way.
+MATCH_LIMIT_STOPS = 4.0
+# Grid for the brightness match (short side x long side): block means first, so noise and the
+# small shift between the frame and the photo do not move the median.
+MATCH_GRID = (48, 64)
+
+
+def match_stops(frame_linear: np.ndarray, photo_linear: np.ndarray, space: RGBSpace) -> float:
+    """Stops to add to the photo so its median brightness is the preview frame's (#92).
+
+    Both are linear (H, W, 3) images of the same picture, in `space`; sizes may differ. The
+    median of block-mean luminance is compared, so a highlight or a dark corner does not
+    decide it. 0 when either is black. Clamped to +/-MATCH_LIMIT_STOPS.
+    """
+    medians = []
+    for img in (frame_linear, photo_linear):
+        y = luminance(np.asarray(img, dtype=np.float64), space)
+        short, long = MATCH_GRID
+        rows, cols = (short, long) if y.shape[0] <= y.shape[1] else (long, short)
+        medians.append(float(np.median(block_means(y, rows, cols))))
+    frame_median, photo_median = medians
+    if frame_median <= 0 or photo_median <= 0:
+        return 0.0
+    stops = float(np.log2(frame_median / photo_median))
+    return float(np.clip(stops, -MATCH_LIMIT_STOPS, MATCH_LIMIT_STOPS))
 
 
 @dataclass(frozen=True)

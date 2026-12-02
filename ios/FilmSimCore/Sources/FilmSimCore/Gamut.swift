@@ -33,6 +33,13 @@ public struct RGBSpace: Sendable {
 
     public var fromXYZ: double3x3 { toXYZ.inverse }
 
+    /// CIE Y of linear RGB in this space is the dot product with these. Same as `luminance` in
+    /// research/filmsim/anchor.py.
+    public var luminanceWeights: SIMD3<Double> {
+        let m = toXYZ
+        return [m[0][1], m[1][1], m[2][1]]
+    }
+
     public static func conversion(from src: RGBSpace, to dst: RGBSpace) -> double3x3 {
         dst.fromXYZ * src.toXYZ
     }

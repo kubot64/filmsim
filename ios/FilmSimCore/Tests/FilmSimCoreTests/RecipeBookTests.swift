@@ -498,10 +498,14 @@ final class ShotLogTests: XCTestCase {
             recipeName: "x", recipe: Recipe(), focalLength: .mm35
         )
         XCTAssertEqual(shot.exposureCompensation, 0)
+        XCTAssertEqual(shot.brightnessMatch, 0)
         shot.exposureCompensation = -2
+        shot.brightnessMatch = 1.25
         var log = ShotLog()
         log.append(shot)
-        XCTAssertEqual(ShotLog.decoded(from: log.encoded).shots.first?.exposureCompensation, -2)
+        let decoded = ShotLog.decoded(from: log.encoded).shots.first
+        XCTAssertEqual(decoded?.exposureCompensation, -2)
+        XCTAssertEqual(decoded?.brightnessMatch, 1.25)
     }
 
     /// Shots saved before #65 have no compensation: the camera applied it, so the DNG already has it.
@@ -514,11 +518,13 @@ final class ShotLogTests: XCTestCase {
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: log.encoded) as? [String: Any])
         var shots = try XCTUnwrap(json["shots"] as? [[String: Any]])
         shots[0]["exposureCompensation"] = nil
+        shots[0]["brightnessMatch"] = nil
         json["shots"] = shots
         let old = try JSONSerialization.data(withJSONObject: json)
         let decoded = ShotLog.decoded(from: old)
         XCTAssertEqual(decoded.shots.count, 1)
         XCTAssertEqual(decoded.shots.first?.exposureCompensation, 0)
+        XCTAssertEqual(decoded.shots.first?.brightnessMatch, 0)
     }
 
     func testNewestFirst() {

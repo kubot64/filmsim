@@ -28,6 +28,7 @@ from filmsim.preview_frame import (
     block_means,
     frame_color_space,
     gap_by_level,
+    match_stops,
     pair_shots,
     rotate_upright,
     srgb_to_linear,
@@ -84,7 +85,11 @@ def measure(dng: Path, png: Path) -> None:
         print(
             f"  photo is {gap:+.2f} stops from the frame (median of {int(mid.sum())} mid-tone blocks)"
         )
-    print("  frame Y range        blocks  photo − frame")
+    # The app measures the shot's focal-length crop; this is the whole frame, so it can differ a little.
+    print(
+        f"  brightness match (#92) would add {match_stops(frame, photo, P3_D65):+.2f} stops to the photo"
+    )
+    print("  frame Y range        blocks  photo − frame  (before the match)")
     for g in gap_by_level(frame_y, photo_y, EDGES):
         if g.blocks:
             print(f"  {g.low:8.4f}–{g.high:<8.4f}  {g.blocks:6d}  {g.stops:+6.2f} stops")

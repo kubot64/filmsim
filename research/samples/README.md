@@ -30,3 +30,10 @@
 - Debug ビルドの Settings → 開発用で「DNG も写真ライブラリに保存」と「プレビューのコマも保存（PNG）」をオンにして撮る
 - 写真アプリから AirDrop で送る（共有の「オプション」で「すべての写真データ」をオン）。`FilmSim 日時.DNG` と `FilmSim 日時 preview.PNG` が対になる
 - `samples/iphone-2026-12-01-ev/` のようにフォルダにまとめて、`uv run python scripts/preview_vs_photo.py samples/iphone-2026-12-01-ev/` で、写真がプレビューより何段明るいかを出す
+
+## 白い紙・グレーカードとホワイトバランス（#71）
+
+- Debug ビルドの Settings → 開発用で「DNG も写真ライブラリに保存」をオンにし、要るなら「プレビューのコマも保存（PNG）」と「iPhone の写真も保存（HEIC）」もオンにする
+- 白い紙かグレーカードを画面の真ん中に置き、ピントを合わせて撮る。光が均一に当たり、白飛びしない明るさにする。`FilmSim 日時.DNG` に `FilmSim 日時 preview.PNG` と `FilmSim 日時 iphone.HEIC` が対になる
+- `uv run python scripts/neutral_card.py --sheet samples/<フォルダ>/` で、紙の R/G と B/G（log2、0 が中立）を、as-shot の写真、プレビュー、iPhone の写真のそれぞれで出し、as-shot の写真の紙を中立にするレシピの WB R / WB B も出す
+- 紙は 35mm 相当に切った画面の真ん中の 1/10 角で測る。紙が別の場所にあるときは `--box 左,上,右,下`（切った画面に対する割合）で指定する。`--sheet` で `out/neutral_card/` に測った枠を描いた画像を出すので、紙が枠を埋めているかを確かめる

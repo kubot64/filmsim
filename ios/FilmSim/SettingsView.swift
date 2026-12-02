@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage(AppPreferences.saveDNGKey) private var saveDNG = true
     @AppStorage(AppPreferences.showStatusKey) private var showStatus = false
     @AppStorage(AppPreferences.savePreviewFrameKey) private var savePreviewFrame = false
+    @AppStorage(AppPreferences.saveIPhonePhotoKey) private var saveIPhonePhoto = false
     @Environment(\.dismiss) private var dismiss
     @State private var showsDevelop = false
     @ObservedObject private var library = LUTLibrary.shared
@@ -58,13 +59,14 @@ struct SettingsView: View {
         Section {
             Toggle("DNG も写真ライブラリに保存", isOn: $saveDNG)
             Toggle("プレビューのコマも保存（PNG）", isOn: $savePreviewFrame)
+            Toggle("iPhone の写真も保存（HEIC）", isOn: $saveIPhonePhoto)
             Toggle("カメラ画面に状態を出す", isOn: $showStatus)
             Button("DNG を選んで現像し直す") { showsDevelop = true }
         } header: {
             Text("開発用")
         } footer: {
             Text(
-                "Debug ビルドだけに出る。プレビューのコマは、シャッターを押したときに画面に出していた元の映像で、写真とプレビューの明るさを比べるため（#65）。DNG と同じ名前で保存する。状態は RAW のサイズや保存の結果。失敗したときは、オフでも短く知らせる。"
+                "Debug ビルドだけに出る。プレビューのコマは、シャッターを押したときに画面に出していた元の映像で、写真とプレビューの明るさを比べるため（#65）。iPhone の写真は、iPhone が自分で仕上げた写真で、ホワイトバランスを比べるため（#71）。どちらも DNG と同じ名前で保存する。状態は RAW のサイズや保存の結果。失敗したときは、オフでも短く知らせる。"
             )
         }
     }

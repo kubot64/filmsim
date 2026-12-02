@@ -143,13 +143,14 @@ final class Developer {
         return DisplayImageResult(image: image, reason: nil)
     }
 
-    /// `previewFramePNG` (Debug, #65) is saved as its own asset, named like the DNG so the two pair up.
+    /// `previewFramePNG` (Debug, #65) and `iPhonePhotoHEIC` (Debug, #71) are saved as their own
+    /// assets, named like the DNG so they pair up.
     /// `exposureCompensation` is the shot's capture-time compensation in EV, applied as a gain.
     /// With `previewMedian` (the preview frame's, at the shutter) the photo is brought to the
     /// preview's brightness and the stops it took come back in the outcome; otherwise
     /// `brightnessMatch` is applied as it is (re-developing a shot).
     func developAndSave(
-        rawData: Data, saveDNG: Bool, previewFramePNG: Data? = nil, recipe: Recipe,
+        rawData: Data, saveDNG: Bool, previewFramePNG: Data? = nil, iPhonePhotoHEIC: Data? = nil, recipe: Recipe,
         exposureCompensation: Double = 0, previewMedian: Double? = nil, brightnessMatch: Double = 0,
         focalLength: FocalLength
     ) async -> DevelopSaveOutcome {
@@ -200,6 +201,11 @@ final class Developer {
                     let opts = PHAssetResourceCreationOptions()
                     opts.originalFilename = stem + " preview.PNG"
                     PHAssetCreationRequest.forAsset().addResource(with: .photo, data: previewFramePNG, options: opts)
+                }
+                if let iPhonePhotoHEIC {
+                    let opts = PHAssetResourceCreationOptions()
+                    opts.originalFilename = stem + " iphone.HEIC"
+                    PHAssetCreationRequest.forAsset().addResource(with: .photo, data: iPhonePhotoHEIC, options: opts)
                 }
             }
         } catch {

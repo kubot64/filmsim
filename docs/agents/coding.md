@@ -31,6 +31,7 @@
 - 性質のテストは Swift 側に、依存を足さずに書く。Python と同じであることはフィクスチャで確かめる。研究側で新しい変換を作るときに必要になったら hypothesis を入れる
 - 許容誤差には根拠を書く。GPU の float32 なら 1e-6 前後、CPU の double なら 1e-8 以下、データシートの 10bit 値なら ±1 コード。緩めたときはなぜかをコメントに残す
 - 公式 LUT を要るテストは、LUT が無ければ skip にする（`scripts/fetch_luts.sh` が取れない環境でも他のテストは回す）
+- シェーダーのテスト（`MetalKernelTests`）は、Mac に Metal のツールチェーンが無ければ skip にする（`xcodebuild -downloadComponent MetalToolchain` で入る）。CI では `FILMSIM_REQUIRE_METAL=1` で必須にし、黙って抜けないようにする。ツールチェーンがあってコンパイルに失敗したときは、どこでも失敗
 - 画面の振る舞いはテストしない。代わりに `SPEC.md` を直す
 
 ## 言葉

@@ -52,9 +52,20 @@ final class MetalKernelTests: XCTestCase {
         }
     }
 
+    /// Set in CI so a missing Metal toolchain fails the shader tests instead of skipping them.
+    private static let requireToolchain = ProcessInfo.processInfo.environment["FILMSIM_REQUIRE_METAL"] == "1"
+
+    /// Whether `xcrun metal` can run at all. Xcode can lose its Metal toolchain (an update, a new
+    /// install); that is the Mac's setup, not a broken shader, so it is told apart from a compile error.
+    private static let hasToolchain = (try? xcrun(["-sdk", "macosx", "metal", "--version"])) != nil
+
     private func kernel(_ name: String) throws -> CIColorKernel {
         guard let data = Self.library else {
-            XCTFail("could not compile FilmSim.metal: \(Self.loadError ?? "unknown")")
+            let error = Self.loadError ?? "unknown"
+            if !Self.requireToolchain && !Self.hasToolchain {
+                throw XCTSkip("no Metal toolchain (xcodebuild -downloadComponent MetalToolchain): \(error)")
+            }
+            XCTFail("could not compile FilmSim.metal: \(error)")
             throw XCTSkip("no Metal library")
         }
         return try CIColorKernel(functionName: name, fromMetalLibraryData: data)

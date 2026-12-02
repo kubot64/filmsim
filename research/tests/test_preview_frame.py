@@ -3,10 +3,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from filmsim import P3_D65
 from filmsim.preview_frame import (
     block_means,
     frame_color_space,
     gap_by_level,
+    match_stops,
     pair_shots,
     rotate_upright,
     srgb_to_linear,
@@ -88,3 +90,25 @@ def test_frame_color_space_reads_the_xmp_description_imageio_writes():
     assert frame_color_space({"XML:com.adobe.xmp": xmp}) == "kCGColorSpaceDisplayP3"
     assert frame_color_space({"Description": "colorSpace=kCGColorSpaceSRGB"}) == "kCGColorSpaceSRGB"
     assert frame_color_space({}) == ""
+
+
+def test_match_stops_brings_the_photo_to_the_frame():
+    rng = np.random.default_rng(5)
+    frame = rng.random((96, 128, 3)) * 0.4  # both sizes split evenly into the 48 x 64 grid
+    photo = np.repeat(np.repeat(frame, 2, axis=0), 2, axis=1) * 4  # same picture, 2 stops brighter
+    assert match_stops(frame, photo, P3_D65) == pytest.approx(-2.0, abs=1e-9)
+    assert match_stops(photo, frame, P3_D65) == pytest.approx(2.0, abs=1e-9)
+
+
+def test_match_stops_ignores_a_small_bright_patch():
+    frame = np.full((48, 64, 3), 0.1)
+    photo = frame.copy()
+    photo[:4, :4] = 50.0  # a light source in the corner
+    assert match_stops(frame, photo, P3_D65) == pytest.approx(0.0)
+
+
+def test_match_stops_is_limited_and_zero_for_black():
+    frame = np.full((48, 64, 3), 0.1)
+    assert match_stops(frame, frame * 2.0**-9, P3_D65) == pytest.approx(4.0)
+    assert match_stops(frame, frame * 2.0**9, P3_D65) == pytest.approx(-4.0)
+    assert match_stops(np.zeros_like(frame), frame, P3_D65) == 0.0

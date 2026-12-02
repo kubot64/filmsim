@@ -172,6 +172,15 @@ struct PreviewFrame: @unchecked Sendable {
     let exif: [String: Any]?
 
     private static let passthrough = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+    /// Linear P3 like `Developer`'s, so the frame and the photo are measured alike.
+    private static let measuring = CIContext(options: [
+        .workingColorSpace: CGColorSpace(name: CGColorSpace.linearDisplayP3)!, .cacheIntermediates: false
+    ])
+
+    /// Median brightness of the part of the frame the shot keeps (`BrightnessMatch`, #92).
+    func medianLuminance(focalLength: FocalLength) -> Double? {
+        BrightnessMatch.medianLuminance(of: image.croppedThreeByTwo(focalLength: focalLength), context: Self.measuring)
+    }
 
     func png() -> Data? {
         guard

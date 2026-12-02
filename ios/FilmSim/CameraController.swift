@@ -71,6 +71,9 @@ final class CameraController: NSObject, ObservableObject {
         var previewFrame: Task<Data?, Never>?
         /// The compensation when the shutter was pressed, applied when developing.
         let exposureCompensation: Float
+        /// The preview frame's median brightness at the shutter press, measured off the main actor.
+        /// The photo is brought to it (`BrightnessMatch`, #92). Nil without a frame.
+        var previewMedian: Task<Double?, Never>?
     }
 
     func start() async {
@@ -297,8 +300,14 @@ final class CameraController: NSObject, ObservableObject {
         }
         // photoQualityPrioritization must stay at its default: setting it on RAW settings throws.
         var pending = PendingCapture(recipe: recipe, focalLength: focalLength, exposureCompensation: exposureBias)
-        if AppPreferences.savePreviewFrame, let frame = previewRenderer?.latestFrame() {
-            pending.previewFrame = Task.detached(priority: .utility) { frame.png() }
+        if let frame = previewRenderer?.latestFrame() {
+            let focal = focalLength
+            pending.previewMedian = Task.detached(priority: .userInitiated) {
+                frame.medianLuminance(focalLength: focal)
+            }
+            if AppPreferences.savePreviewFrame {
+                pending.previewFrame = Task.detached(priority: .utility) { frame.png() }
+            }
         }
         inflight[settings.uniqueID] = pending
         beginDeveloping()
@@ -356,6 +365,7 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
                 previewFramePNG: await pending.previewFrame?.value,
                 recipe: pending.recipe.recipe,
                 exposureCompensation: Double(pending.exposureCompensation),
+                previewMedian: await pending.previewMedian?.value,
                 focalLength: pending.focalLength
             )
             if saved.savedAnything {
@@ -364,7 +374,8 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
                         date: Date(), heicAssetID: saved.heicAssetID, dngAssetID: saved.dngAssetID,
                         recipeName: pending.recipe.name, recipe: pending.recipe.recipe,
                         focalLength: pending.focalLength,
-                        exposureCompensation: Double(pending.exposureCompensation)
+                        exposureCompensation: Double(pending.exposureCompensation),
+                        brightnessMatch: saved.brightnessMatch
                     ), thumbnailJPEG: saved.thumbnailJPEG)
             }
             self.status = "RAW \(rawDims.width)x\(rawDims.height)、\(raw.count / 1_000_000)MB。\(saved.message)"

@@ -16,10 +16,14 @@ public struct ShotRecord: Codable, Equatable, Identifiable, Sendable {
     /// Capture-time exposure compensation in EV, applied in development (`ExposureCompensation`).
     /// 0 for shots from before #65, when the camera applied it and the DNG already holds it.
     public var exposureCompensation: Double
+    /// Stops the develop step added so the photo has the live preview's brightness
+    /// (`BrightnessMatch`). Kept so re-developing gives the same photo. 0 for shots from before #92.
+    public var brightnessMatch: Double
 
     public init(
         id: UUID = UUID(), date: Date, heicAssetID: String?, dngAssetID: String?,
-        recipeName: String, recipe: Recipe, focalLength: FocalLength, exposureCompensation: Double = 0
+        recipeName: String, recipe: Recipe, focalLength: FocalLength, exposureCompensation: Double = 0,
+        brightnessMatch: Double = 0
     ) {
         self.id = id
         self.date = date
@@ -29,10 +33,11 @@ public struct ShotRecord: Codable, Equatable, Identifiable, Sendable {
         self.recipe = recipe
         self.focalLength = focalLength
         self.exposureCompensation = exposureCompensation
+        self.brightnessMatch = brightnessMatch
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, date, heicAssetID, dngAssetID, recipeName, recipe, focalLength, exposureCompensation
+        case id, date, heicAssetID, dngAssetID, recipeName, recipe, focalLength, exposureCompensation, brightnessMatch
     }
 
     public init(from decoder: Decoder) throws {
@@ -45,6 +50,7 @@ public struct ShotRecord: Codable, Equatable, Identifiable, Sendable {
         recipe = try c.decode(Recipe.self, forKey: .recipe)
         focalLength = try c.decode(FocalLength.self, forKey: .focalLength)
         exposureCompensation = try c.decodeIfPresent(Double.self, forKey: .exposureCompensation) ?? 0
+        brightnessMatch = try c.decodeIfPresent(Double.self, forKey: .brightnessMatch) ?? 0
     }
 }
 

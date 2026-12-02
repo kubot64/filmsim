@@ -17,6 +17,9 @@ struct DevelopView: View {
     /// matches the photo (#65); it is a gain, so any value on the camera's ±3 dial develops the same
     /// as if the shot had been taken with it. 0 for a DNG picked from Settings.
     @State private var exposureCompensation: Double
+    /// The source shot's match to the preview's brightness (`BrightnessMatch`), kept as it was:
+    /// there is no preview frame to measure again. 0 for a DNG picked from Settings.
+    private var brightnessMatch: Double { source?.brightnessMatch ?? 0 }
 
     /// `rawData` opens with that DNG already loaded, for re-developing `source` from the review screen.
     init(rawData: Data? = nil, source: ShotRecord? = nil) {
@@ -145,7 +148,7 @@ struct DevelopView: View {
             let epoch = renderGeneration
             let rendered = await Developer.shared.displayCGImage(
                 rawData: rawData, scaleFactor: 0.25, recipe: current, exposureCompensation: currentCompensation,
-                focalLength: currentFocal
+                brightnessMatch: brightnessMatch, focalLength: currentFocal
             )
             if Task.isCancelled { return }
             if renderGeneration != epoch || recipe.wrappedValue != current || focalLength != currentFocal
@@ -171,14 +174,14 @@ struct DevelopView: View {
         let focal = focalLength
         let result = await Developer.shared.developAndSave(
             rawData: rawData, saveDNG: false, recipe: recipe.recipe, exposureCompensation: exposureCompensation,
-            focalLength: focal
+            brightnessMatch: brightnessMatch, focalLength: focal
         )
         if let source, let heic = result.heicAssetID {
             ShotStore.shared.append(
                 ShotRecord(
                     date: Date(), heicAssetID: heic, dngAssetID: source.dngAssetID,
                     recipeName: recipe.name, recipe: recipe.recipe, focalLength: focal,
-                    exposureCompensation: exposureCompensation
+                    exposureCompensation: exposureCompensation, brightnessMatch: brightnessMatch
                 ), thumbnailJPEG: result.thumbnailJPEG)
         }
         message = result.message

@@ -49,6 +49,8 @@ struct DevelopSaveOutcome {
     var dngAssetID: String?
     /// A small JPEG of the HEIC for the camera screen's thumbnail. Nil when no HEIC was made.
     var thumbnailJPEG: Data?
+    /// Stops added to match the preview's brightness (`BrightnessMatch`), for the shot log.
+    var brightnessMatch = 0.0
 
     var message: String { result.message }
     var savedAnything: Bool { heicAssetID != nil || dngAssetID != nil }
@@ -125,17 +127,17 @@ final class Developer {
     }
 
     /// Both screens pass the stored last-used recipe (`Recipe.storageKey`, #8).
-    /// `exposureCompensation` is the shot's capture-time compensation in EV (`ShotRecord`).
+    /// `exposureCompensation` and `brightnessMatch` are the shot's (`ShotRecord`), in stops.
     func displayCGImage(
         rawData: Data, scaleFactor: Float = 1, recipe: Recipe, exposureCompensation: Double = 0,
-        focalLength: FocalLength
+        brightnessMatch: Double = 0, focalLength: FocalLength
     ) async -> DisplayImageResult {
         guard let pipeline = await pipeline(for: recipe) else {
             return DisplayImageResult(image: nil, reason: setupFailure(for: recipe))
         }
         let box = RenderBox(
             pipeline: pipeline, context: context, recipe: recipe, exposureCompensation: exposureCompensation,
-            focalLength: focalLength, rawData: rawData, scaleFactor: scaleFactor
+            brightnessMatch: brightnessMatch, focalLength: focalLength, rawData: rawData, scaleFactor: scaleFactor
         )
         let image = await Task.detached(priority: .userInitiated) { box.cgImage() }.value
         return DisplayImageResult(image: image, reason: nil)
@@ -143,22 +145,29 @@ final class Developer {
 
     /// `previewFramePNG` (Debug, #65) is saved as its own asset, named like the DNG so the two pair up.
     /// `exposureCompensation` is the shot's capture-time compensation in EV, applied as a gain.
+    /// With `previewMedian` (the preview frame's, at the shutter) the photo is brought to the
+    /// preview's brightness and the stops it took come back in the outcome; otherwise
+    /// `brightnessMatch` is applied as it is (re-developing a shot).
     func developAndSave(
         rawData: Data, saveDNG: Bool, previewFramePNG: Data? = nil, recipe: Recipe,
-        exposureCompensation: Double = 0, focalLength: FocalLength
+        exposureCompensation: Double = 0, previewMedian: Double? = nil, brightnessMatch: Double = 0,
+        focalLength: FocalLength
     ) async -> DevelopSaveOutcome {
         guard await authorizeAdd() else { return DevelopSaveOutcome(result: .permissionDenied) }
         var heic: Data?
         var thumbnail: Data?
+        var match = brightnessMatch
         let pipeline = await pipeline(for: recipe)
         if let pipeline {
             let box = RenderBox(
                 pipeline: pipeline, context: context, recipe: recipe, exposureCompensation: exposureCompensation,
-                focalLength: focalLength, rawData: rawData, scaleFactor: 1
+                brightnessMatch: brightnessMatch, previewMedian: previewMedian, focalLength: focalLength,
+                rawData: rawData, scaleFactor: 1
             )
-            (heic, thumbnail) = await Task.detached(priority: .userInitiated) { () -> (Data?, Data?) in
+            (heic, thumbnail, match) = await Task.detached(priority: .userInitiated) {
+                () -> (Data?, Data?, Double) in
                 let heic = box.heic()
-                return (heic, heic.flatMap(RenderBox.thumbnailJPEG(fromHEIC:)))
+                return (heic, heic.flatMap(RenderBox.thumbnailJPEG(fromHEIC:)), box.brightnessMatch)
             }.value
         }
         // Only a setup failure for this recipe. A RAW or encode failure leaves `reason` nil
@@ -202,7 +211,9 @@ final class Developer {
         } else {
             result = saveDNG ? .savedHEICAndDNG : .savedHEIC
         }
-        return DevelopSaveOutcome(result: result, heicAssetID: ids.heic, dngAssetID: ids.dng, thumbnailJPEG: thumbnail)
+        return DevelopSaveOutcome(
+            result: result, heicAssetID: ids.heic, dngAssetID: ids.dng, thumbnailJPEG: thumbnail, brightnessMatch: match
+        )
     }
 
     /// Kernels plus the LUT `recipe` renders with (`ResolvedLook`). An imported LUT is used when
@@ -291,18 +302,24 @@ private final class RenderBox: @unchecked Sendable {
     let context: CIContext
     let recipe: Recipe
     let exposureCompensation: Double
+    /// Set from `previewMedian` once the RAW is developed, when there is one.
+    private(set) var brightnessMatch: Double
+    let previewMedian: Double?
     let focalLength: FocalLength
     let rawData: Data
     let scaleFactor: Float
 
     init(
         pipeline: Pipeline, context: CIContext, recipe: Recipe, exposureCompensation: Double,
-        focalLength: FocalLength, rawData: Data, scaleFactor: Float
+        brightnessMatch: Double, previewMedian: Double? = nil, focalLength: FocalLength, rawData: Data,
+        scaleFactor: Float
     ) {
         self.pipeline = pipeline
         self.context = context
         self.recipe = recipe
         self.exposureCompensation = exposureCompensation
+        self.brightnessMatch = brightnessMatch
+        self.previewMedian = previewMedian
         self.focalLength = focalLength
         self.rawData = rawData
         self.scaleFactor = scaleFactor
@@ -363,8 +380,13 @@ private final class RenderBox: @unchecked Sendable {
         options.scaleFactor = scaleFactor
         options.focalLength = focalLength
         guard let linear = RawDeveloper.developLinear(rawData: rawData, options: options) else { return nil }
+        // Before the look and the compensation, which the preview frame gets too (#92).
+        if let previewMedian, let photoMedian = BrightnessMatch.medianLuminance(of: linear, context: context) {
+            brightnessMatch = BrightnessMatch.stops(frameMedian: previewMedian, photoMedian: photoMedian)
+        }
         return pipeline.render(
-            linear, recipe: recipe, exposureCompensation: exposureCompensation, grainPixelScale: Double(scaleFactor))
+            linear, recipe: recipe, exposureCompensation: exposureCompensation + brightnessMatch,
+            grainPixelScale: Double(scaleFactor))
     }
 
     private static let linearP3 = CGColorSpace(name: CGColorSpace.linearDisplayP3)!

@@ -22,6 +22,9 @@ ios/build/
 # Local device settings for `make device` (scripts/install_device.sh)
 .device.env
 
+# Session worktrees the Claude desktop app creates inside the project (scripts/worktree_setup.sh)
+.claude/worktrees/
+
 # macOS
 .DS_Store
 ios/FilmSim/LUTs/*.cube

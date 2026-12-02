@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR\"/scripts/fetch_luts.sh || echo 'fetch_luts failed; tests still run with identity LUT fixtures'"
+            "command": "bash \"$CLAUDE_PROJECT_DIR\"/scripts/worktree_setup.sh || echo 'worktree_setup failed'; bash \"$CLAUDE_PROJECT_DIR\"/scripts/fetch_luts.sh || echo 'fetch_luts failed; tests still run with identity LUT fixtures'"
           }
         ]
       }

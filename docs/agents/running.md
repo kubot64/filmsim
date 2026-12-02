@@ -2,6 +2,11 @@
 
 シミュレータと実機（iPhone）でアプリを動かすときの手順と、はまりどころ。
 
+## worktree で動かす
+
+- セッションの worktree では、SessionStart のフック（`scripts/worktree_setup.sh`）が、元のチェックアウトにある git 管理外のものを用意する。素材（`research/samples/` の中身）、`.device.env`、`.claude/settings.local.json` はリンクし、公式 LUT はコピーする。測定、`make device`、テストは元のチェックアウトと同じように動く
+- 新しい素材のフォルダは、元のチェックアウトの `research/samples/` に置く。worktree の中に作ると、リンクではないので worktree と一緒に消える
+
 ## シミュレータ
 
 - カメラがないので、プレビューには合成した場面（`SimulatorScene`）が出る。シャッターと露出補正のボタンは押せない（`isReady` が false）

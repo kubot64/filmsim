@@ -8,6 +8,9 @@ enum AppPreferences {
     static let showStatusKey = "showCameraStatus"
     /// Whether each shot also saves the preview frame as a PNG, to measure the preview (#65).
     static let savePreviewFrameKey = "savePreviewFrame"
+    /// Whether each shot also saves the photo the iPhone processed itself (HEIC), as a reference
+    /// for the white balance (#71).
+    static let saveIPhonePhotoKey = "saveIPhonePhoto"
 
     /// Settings' development section (#59) exists only in Debug builds. The App Store build
     /// (Release) hides it, so its switches stay off there whatever an earlier Debug install stored.
@@ -25,5 +28,10 @@ enum AppPreferences {
     /// Read at capture time. Off until switched on.
     static var savePreviewFrame: Bool {
         hasDevelopmentSettings && UserDefaults.standard.bool(forKey: savePreviewFrameKey)
+    }
+
+    /// Read at capture time. Off until switched on.
+    static var saveIPhonePhoto: Bool {
+        hasDevelopmentSettings && UserDefaults.standard.bool(forKey: saveIPhonePhotoKey)
     }
 }

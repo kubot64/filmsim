@@ -66,6 +66,7 @@ final class CameraController: NSObject, ObservableObject {
         let recipe: SavedRecipe
         let focalLength: FocalLength
         var rawData: Data?
+        /// The photo the iPhone processed itself (HEIC). Saved only in Debug builds when switched on (#71).
         var processedData: Data?
         /// The preview frame at the shutter press, encoded off the main actor (#65). Nil when not saved.
         var previewFrame: Task<Data?, Never>?
@@ -363,6 +364,7 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
                 rawData: raw,
                 saveDNG: AppPreferences.saveDNG,
                 previewFramePNG: await pending.previewFrame?.value,
+                iPhonePhotoHEIC: AppPreferences.saveIPhonePhoto ? pending.processedData : nil,
                 recipe: pending.recipe.recipe,
                 exposureCompensation: Double(pending.exposureCompensation),
                 previewMedian: await pending.previewMedian?.value,

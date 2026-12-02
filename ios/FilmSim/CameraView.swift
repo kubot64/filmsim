@@ -106,7 +106,9 @@ struct CameraView: View {
         .padding(.top, 4)
     }
 
-    /// Between the back and the front camera. Off until the camera is ready.
+    /// Between the back and the front camera. Stays on when the camera in use has no Bayer RAW
+    /// (`isReady` false), so a front camera without it can switch back; `switchCamera` ignores taps
+    /// before a camera is open or while a shot is being taken.
     private var switchCameraButton: some View {
         let front = camera.cameraPosition == .front
         return Button {
@@ -119,7 +121,6 @@ struct CameraView: View {
                 .frame(width: 44, height: 44)
                 .background(.black.opacity(0.35), in: Circle())
         }
-        .disabled(!camera.isReady)
         .accessibilityLabel(front ? "背面カメラに切り替える" : "前面カメラに切り替える")
         .accessibilityIdentifier("switchCamera")
     }

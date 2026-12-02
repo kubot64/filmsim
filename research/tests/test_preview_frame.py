@@ -149,6 +149,8 @@ def test_crop_to_focal_keeps_the_centered_three_by_two():
     # Centered.
     img = np.arange(12 * 18).reshape(12, 18)
     assert crop_to_focal(img, 48)[0, 0] == img[3, 4]
+    # Square crops like landscape, as SensorCrop.rectThreeByTwo does.
+    assert crop_to_focal(np.zeros((300, 300)), 24).shape == (200, 300)
 
 
 def test_color_gaps_reads_white_balance_and_saturation():

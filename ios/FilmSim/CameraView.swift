@@ -1,14 +1,15 @@
 import FilmSimCore
 import SwiftUI
 
-/// The whole app opens here (#55): a full-screen camera, with Settings behind the gear.
+/// The whole app opens here (#55): a full-screen camera, with Settings behind the gear and the
+/// front/back switch at the top left (#45).
 /// Live preview with the recipe's look (close in look, not a match: #50). Tap the preview to focus
 /// and meter there until the next tap, long-press for AE/AF lock.
 /// Below the preview, from the top: focal-length buttons, the recipe strip, and the row of
 /// thumbnail, shutter and exposure compensation. The screen is portrait-locked; held sideways,
 /// everything stays where it is and only labels and icons turn (like the system Camera app).
 /// Taking a photo darkens the preview for a moment. Volume buttons take one too (iOS 17.2+).
-/// The accessibility identifiers (`shutter`, `exposureButton`, `exposureDial`, `thumbnail`) are
+/// The accessibility identifiers (`shutter`, `exposureButton`, `exposureDial`, `thumbnail`, `switchCamera`) are
 /// how FilmSimUITests finds the controls; the labels change with the value and are for VoiceOver.
 struct CameraView: View {
     @StateObject private var camera = CameraController()
@@ -87,6 +88,7 @@ struct CameraView: View {
 
     private var topBar: some View {
         HStack {
+            if camera.hasFrontCamera { switchCameraButton }
             Spacer()
             Button {
                 showsSettings = true
@@ -102,6 +104,24 @@ struct CameraView: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 4)
+    }
+
+    /// Between the back and the front camera. Off until the camera is ready.
+    private var switchCameraButton: some View {
+        let front = camera.cameraPosition == .front
+        return Button {
+            camera.switchCamera()
+        } label: {
+            Image(systemName: "arrow.triangle.2.circlepath.camera")
+                .font(.title3)
+                .foregroundStyle(front ? Color.yellow : Color.white)
+                .rotationEffect(.degrees(rotation))
+                .frame(width: 44, height: 44)
+                .background(.black.opacity(0.35), in: Circle())
+        }
+        .disabled(!camera.isReady)
+        .accessibilityLabel(front ? "背面カメラに切り替える" : "前面カメラに切り替える")
+        .accessibilityIdentifier("switchCamera")
     }
 
     private func noticeView(_ text: String) -> some View {
@@ -159,8 +179,10 @@ struct CameraView: View {
         }
     }
 
+    /// The front camera stays at 24mm, so the buttons show that and do nothing then.
     private var focalLengthButtons: some View {
-        HStack(spacing: 8) {
+        let front = camera.cameraPosition == .front
+        return HStack(spacing: 8) {
             ForEach(FocalLength.allCases, id: \.self) { focal in
                 let selected = focal == camera.focalLength
                 Button {
@@ -174,10 +196,12 @@ struct CameraView: View {
                         .frame(width: 40, height: 32)
                         .background(.black.opacity(selected ? 0.6 : 0.3), in: Capsule())
                 }
+                .disabled(front)
                 .accessibilityLabel("画角 \(focal.displayName)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .opacity(front ? 0.5 : 1)
     }
 
     /// The last shot. Spins while the next one is developing, then shows that photo. Opens review (#57).

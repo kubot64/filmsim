@@ -6,7 +6,8 @@ import CoreImage
 /// The preview shows the focal-length crop (`SensorCrop.rectThreeByTwo`) of the sensor-native
 /// frame, turned 90° clockwise into a portrait 2:3 view: the saved 3:2 turned upright.
 /// Device points are normalized to the sensor-native frame, (0,0) top-left and (1,1) bottom-right,
-/// as `AVCaptureDevice.focusPointOfInterest` expects. View points are normalized to the preview,
+/// as `AVCaptureDevice.focusPointOfInterest` expects. That holds for the back camera's frames; the
+/// front camera's arrive turned, and the app converts the frame point with AVFoundation (#45). View points are normalized to the preview,
 /// (0,0) top-left.
 public enum PreviewGeometry {
     /// 4:3 sensor, used until the active format's aspect is known.
@@ -52,26 +53,32 @@ public enum PreviewGeometry {
     }
 
     /// A 90° clockwise turn: the view's top edge is the crop's left edge, its left edge the crop's bottom.
-    public static func devicePoint(fromView p: CGPoint, crop c: CGRect) -> CGPoint {
-        CGPoint(x: c.minX + p.y * c.width, y: c.minY + (1 - p.x) * c.height)
+    /// `mirrored` is the front camera's preview, flipped left to right on screen (`livePreviewFrame`).
+    public static func devicePoint(fromView p: CGPoint, crop c: CGRect, mirrored: Bool = false) -> CGPoint {
+        let x = mirrored ? 1 - p.x : p.x
+        return CGPoint(x: c.minX + p.y * c.width, y: c.minY + (1 - x) * c.height)
     }
 }
 
 extension CIImage {
     /// A sensor-native camera frame as the live preview shows it: the focal-length crop,
     /// turned 90° clockwise, aspect-filled and centred in `size`, and cut to `size` at the origin
-    /// (a fractional scale otherwise leaves the extent a pixel larger).
-    /// Must agree with `PreviewGeometry.devicePoint(fromView:crop:)`, which maps taps back.
-    public func livePreviewFrame(focalLength: FocalLength, filling size: CGSize) -> CIImage {
+    /// (a fractional scale otherwise leaves the extent a pixel larger). `mirrored` flips it left to
+    /// right, like a mirror: the front camera's preview, which then stays upright however the phone
+    /// is held (#45). Unflipped, it shows upside down when held sideways. The photo is never flipped.
+    /// Must agree with `PreviewGeometry.devicePoint(fromView:crop:mirrored:)`, which maps taps back.
+    public func livePreviewFrame(focalLength: FocalLength, filling size: CGSize, mirrored: Bool = false) -> CIImage {
         var image = croppedThreeByTwo(focalLength: focalLength).oriented(.right)
         image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
         let scale = max(size.width / image.extent.width, size.height / image.extent.height)
         image = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        return image.transformed(
+        image = image.transformed(
             by: CGAffineTransform(
                 translationX: (size.width - image.extent.width) / 2,
                 y: (size.height - image.extent.height) / 2
             )
         ).cropped(to: CGRect(origin: .zero, size: size))
+        guard mirrored else { return image }
+        return image.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: size.width, ty: 0))
     }
 }

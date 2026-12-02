@@ -3,7 +3,8 @@ import FilmSimCore
 import SwiftUI
 
 /// AVFoundation session configured for Bayer RAW. Requests the largest photo size, but 48MP
-/// main cameras return 12MP Bayer RAW (docs/adr/0002).
+/// main cameras return 12MP Bayer RAW (docs/adr/0002). Opens on the back main camera; the front
+/// camera can be switched to (#45), and shoots Bayer RAW the same way at a fixed 24mm.
 @MainActor
 final class CameraController: NSObject, ObservableObject {
     let session = AVCaptureSession()
@@ -12,8 +13,11 @@ final class CameraController: NSObject, ObservableObject {
     private let videoOutput = AVCaptureVideoDataOutput()
     let previewRenderer = PreviewRenderer()
     private var device: AVCaptureDevice?
-    /// How the phone is held, for the shot's orientation (#44). The interface stays portrait.
+    /// How the phone is held, for the shot's orientation (#44). The camera in use's. The interface
+    /// stays portrait.
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    /// The back camera's, which `HoldingOrientation` reads whichever camera is in use.
+    private var holdingCoordinator: AVCaptureDevice.RotationCoordinator?
     private var holdingObservation: NSKeyValueObservation?
     private var lensObservation: NSKeyValueObservation?
     private var focusSettling = FocusSettling()
@@ -25,6 +29,10 @@ final class CameraController: NSObject, ObservableObject {
     private var inflight: [Int64: PendingCapture] = [:]
 
     @Published var isReady = false
+    /// The camera in use (#45). The app always opens on the back camera.
+    @Published private(set) var cameraPosition: AVCaptureDevice.Position = .back
+    /// True when the phone has a front camera to switch to.
+    @Published private(set) var hasFrontCamera = false
     /// Details for development (Settings → 開発用). Shown on the camera screen only when enabled.
     @Published var status = "起動中…"
     /// A short message the person taking pictures needs, such as a failed save. Shown briefly.
@@ -44,7 +52,8 @@ final class CameraController: NSObject, ObservableObject {
         let text: String
     }
     /// 35mm-equivalent crop for the next shot. Stored under `FocalLength.storageKey`,
-    /// which the settings and develop screens also write.
+    /// which the settings and develop screens also write. Always 24mm with the front camera, which
+    /// leaves the stored choice for the back camera.
     @Published private(set) var focalLength = FocalLength.stored()
     /// Format width/height of the active camera. 4:3 until the format is known.
     @Published private(set) var sensorAspect = PreviewGeometry.defaultSensorAspect
@@ -96,35 +105,80 @@ final class CameraController: NSObject, ObservableObject {
             Task.detached { [session] in if !session.isRunning { session.startRunning() } }
             return
         }
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+        guard let back = Self.wideCamera(.back) else {
             fail("広角カメラがありません"); return
         }
+        hasFrontCamera = Self.wideCamera(.front) != nil
+        let holding = AVCaptureDevice.RotationCoordinator(device: back, previewLayer: nil)
+        holdingCoordinator = holding
+        holdingObservation = holding.observe(
+            \.videoRotationAngleForHorizonLevelCapture, options: [.initial, .new]
+        ) { [weak self] c, _ in
+            let rotation = HoldingOrientation.controlRotation(
+                captureAngle: Double(c.videoRotationAngleForHorizonLevelCapture))
+            Task { @MainActor in self?.controlRotation = rotation }
+        }
+        guard use(back) else { return }
+        addPreviewOutput()
+        keepUnmirrored()
+        Task.detached { [session] in session.startRunning() }
+    }
+
+    private static func wideCamera(_ position: AVCaptureDevice.Position) -> AVCaptureDevice? {
+        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
+    }
+
+    /// Makes `device` the session's camera and sets everything that follows the camera: the
+    /// sensor's aspect, the shot's orientation, the lens watch, the focal length, focus and exposure.
+    /// On failure the session keeps the camera it had (`PhotoSessionBuilder`).
+    private func use(_ device: AVCaptureDevice) -> Bool {
         switch PhotoSessionBuilder.configurePhotoSession(session, device: device, output: output) {
         case .failure(let message):
             fail(message)
-            return
+            return false
         case .success(let info):
             self.device = device
-            if let aspect = info.sensorAspect { sensorAspect = aspect }
-            let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
-            rotationCoordinator = coordinator
-            holdingObservation = coordinator.observe(
-                \.videoRotationAngleForHorizonLevelCapture, options: [.initial, .new]
-            ) { [weak self] c, _ in
-                let rotation = HoldingOrientation.controlRotation(
-                    captureAngle: Double(c.videoRotationAngleForHorizonLevelCapture))
-                Task { @MainActor in self?.controlRotation = rotation }
-            }
+            cameraPosition = device.position
+            previewRenderer?.setMirrored(device.position == .front)
+            sensorAspect = info.sensorAspect ?? PreviewGeometry.defaultSensorAspect
+            rotationCoordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+            settleWait?.cancel()
+            settleWait = nil
+            focusSettling = FocusSettling()
             lensObservation = device.observe(\.lensPosition, options: [.initial, .new]) { [weak self] d, _ in
                 let position = d.lensPosition
                 Task { @MainActor in self?.lensMoved(to: position) }
             }
-            addPreviewOutput()
+            keepUnmirrored()
             setFocalLength(FocalLength.stored())
             exposeAtZeroBias(device)
             reportBayerStatus(maxPhotoSize: info.maxPhotoSize, dimensionList: info.dimensionList)
+            return true
         }
-        Task.detached { [session] in session.startRunning() }
+    }
+
+    /// Switches between the back and the front camera (#45). Focus and exposure go back to the
+    /// centre, unlocked. Ignored while a shot is still being taken: it needs the camera it started on.
+    func switchCamera() {
+        guard device != nil, inflight.isEmpty else { return }
+        let target: AVCaptureDevice.Position = cameraPosition == .back ? .front : .back
+        guard let next = Self.wideCamera(target) else {
+            fail(target == .front ? "前面カメラがありません" : "広角カメラがありません"); return
+        }
+        focusViewPoint = CGPoint(x: 0.5, y: 0.5)
+        isAEAFLocked = false
+        _ = use(next)
+    }
+
+    /// The front camera's photo and frames are not mirrored, so the saved photo reads like the scene
+    /// (#45; checked on an iPhone 18 Pro Max). The preview flips them itself (`PreviewRenderer`).
+    /// Connections are made anew when the camera changes.
+    private func keepUnmirrored() {
+        for connection in [output.connection(with: .video), videoOutput.connection(with: .video)].compactMap({ $0 })
+        where connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = false
+        }
     }
 
     #if targetEnvironment(simulator)
@@ -190,7 +244,8 @@ final class CameraController: NSObject, ObservableObject {
             return
         }
         // The requested size is not the RAW size: 48MP main cameras return 12MP Bayer RAW (#5).
-        status = "Bayer RAW \(bayer.count)（写真の最大 \(maxPhotoSize)、候補 \(dimensionList)）"
+        let camera = cameraPosition == .front ? "前面" : "背面"
+        status = "\(camera) Bayer RAW \(bayer.count)（写真の最大 \(maxPhotoSize)、候補 \(dimensionList)）"
         isReady = !bayer.isEmpty
         if !isReady {
             status += output.availableRawPhotoPixelFormatTypes.isEmpty ? " — RAW なし" : " — Bayer RAW なし"
@@ -199,10 +254,11 @@ final class CameraController: NSObject, ObservableObject {
 
     /// Only the crop changes: the whole sensor is still captured, and the preview crops to match.
     /// The focus frame stays put on screen, so the device point under it is set again.
+    /// With the front camera the choice is stored for the back camera and the crop stays at 24mm.
     func setFocalLength(_ newValue: FocalLength) {
-        focalLength = newValue
         UserDefaults.standard.set(newValue.rawValue, forKey: FocalLength.storageKey)
-        previewRenderer?.setFocalLength(newValue)
+        focalLength = cameraPosition == .front ? .mm24 : newValue
+        previewRenderer?.setFocalLength(focalLength)
         focusAndExpose(atView: focusViewPoint, lock: isAEAFLocked)
     }
 
@@ -246,12 +302,28 @@ final class CameraController: NSObject, ObservableObject {
     func focusAndExpose(atView viewPoint: CGPoint, lock: Bool) {
         focusViewPoint = viewPoint
         applyFocusAndExposure(
-            at: PreviewGeometry.devicePoint(fromView: viewPoint, crop: previewCrop),
+            at: devicePoint(fromView: viewPoint),
             focus: lock ? .autoFocus : .continuousAutoFocus,
             exposure: lock ? .autoExpose : .continuousAutoExposure,
             locked: lock,
             failureStatus: "ピントと露出を合わせられません"
         )
+    }
+
+    /// The preview shows the video output's frames turned like the back camera's sensor, and the
+    /// front camera's flipped like a mirror, so a view point maps to a point on the frame
+    /// (`PreviewGeometry`). The back camera's frames are the
+    /// device's coordinates as they are. The front camera's arrive turned (`videoRotationAngle` 270
+    /// on an iPhone 18 Pro Max), so AVFoundation converts the frame point to the device's (#45).
+    private func devicePoint(fromView viewPoint: CGPoint) -> CGPoint {
+        let onFrame = PreviewGeometry.devicePoint(
+            fromView: viewPoint, crop: previewCrop, mirrored: cameraPosition == .front)
+        guard let size = previewRenderer?.latestFrame()?.image.extent.size, size.width > 0, size.height > 0,
+            videoOutput.connection(with: .video) != nil
+        else { return onFrame }
+        // The output's coordinates are the frame's pixels.
+        let pixel = CGRect(x: onFrame.x * size.width, y: onFrame.y * size.height, width: 0, height: 0)
+        return videoOutput.metadataOutputRectConverted(fromOutputRect: pixel).origin
     }
 
     private func applyFocusAndExposure(

@@ -15,8 +15,9 @@ enum PhotoSessionBuilder {
         case failure(String)
     }
 
-    /// Adds a photo input/output for `device`, disables ProRAW listing noise, and sets the
-    /// largest photo dimensions. Commits the configuration.
+    /// Makes `device` the session's only input, adds `output` unless the session already has it,
+    /// disables ProRAW listing noise, and sets the largest photo dimensions. Commits the
+    /// configuration. Calling it again with another device switches cameras (#45); the outputs stay.
     static func configurePhotoSession(
         _ session: AVCaptureSession,
         device: AVCaptureDevice,
@@ -30,16 +31,22 @@ enum PhotoSessionBuilder {
         }
         session.beginConfiguration()
         if session.canSetSessionPreset(.photo) { session.sessionPreset = .photo }
+        let previous = session.inputs
+        for old in previous { session.removeInput(old) }
         guard session.canAddInput(input) else {
+            // Put the camera that was there back, so a failed switch leaves the session as it was.
+            for old in previous where session.canAddInput(old) { session.addInput(old) }
             session.commitConfiguration()
             return .failure("カメラ入力を追加できません")
         }
-        guard session.canAddOutput(output) else {
-            session.commitConfiguration()
-            return .failure("写真出力を追加できません")
-        }
         session.addInput(input)
-        session.addOutput(output)
+        if !session.outputs.contains(output) {
+            guard session.canAddOutput(output) else {
+                session.commitConfiguration()
+                return .failure("写真出力を追加できません")
+            }
+            session.addOutput(output)
+        }
         if output.isAppleProRAWSupported {
             output.isAppleProRAWEnabled = false
         }

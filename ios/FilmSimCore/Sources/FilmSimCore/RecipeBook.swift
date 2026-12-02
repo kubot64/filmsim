@@ -160,6 +160,17 @@ public struct RecipeBook: Codable, Equatable, Sendable {
         for lut in luts { addImportedLUT(named: lut.name, displayName: lut.displayName) }
     }
 
+    /// Adds a plain recipe, at the end, for each built-in look in `available` that no recipe renders
+    /// (one on an imported LUT does not count), so a look added in an update shows on the strip of
+    /// a book saved before it. Like `addImportedLUT`, a hidden recipe counts, and a look the user
+    /// switched every recipe away from comes back. Run at launch, after `moveOffMissingLooks`.
+    public mutating func addMissingBuiltInLooks(available: [FilmSimulation]) {
+        for look in available
+        where !recipes.contains(where: { $0.recipe.importedLUT == nil && $0.recipe.filmSimulation == look }) {
+            recipes.append(SavedRecipe(name: look.displayName, recipe: Self.plain(look)))
+        }
+    }
+
     /// The LUT's display name changed: the recipe made for it follows, unless the user has
     /// named that recipe something else.
     public mutating func renameImportedLUT(

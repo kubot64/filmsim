@@ -9,6 +9,7 @@ final class LookTests: XCTestCase {
     }
 
     func testDisplayNamesAvoidTrademarks() {
+        XCTAssertEqual(FilmSimulation.standard.displayName, "スタンダード")
         XCTAssertEqual(FilmSimulation.provia.displayName, "ナチュラル")
         XCTAssertEqual(FilmSimulation.classicChrome.displayName, "ネガフィルム")
         XCTAssertEqual(FilmSimulation.portra400vc.displayName, "アメリカ")

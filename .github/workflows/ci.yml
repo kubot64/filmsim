@@ -88,6 +88,7 @@ jobs:
           app=$(find ~/Library/Developer/Xcode/DerivedData -type d -name 'FilmSim.app' -path '*Release-iphonesimulator*' | head -n1)
           test -n "$app"
           test -f "$app/Portra400VC_65grid.cube"
+          test -f "$app/Standard_65grid.cube"
           test -f "$app/PrivacyInfo.xcprivacy"
           if ls "$app" | grep -i '^FLog2_to_'; then
             echo "::error::Fujifilm LUTs are in the Release build (ADR 0010)"

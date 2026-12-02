@@ -1,6 +1,10 @@
 import Foundation
 
+/// Built-in looks, in the order the first recipes list them. The first one this build ships is
+/// where recipes on a missing look move (`RecipeBook.moveOffMissingLooks`).
 public enum FilmSimulation: String, CaseIterable, Codable, Sendable {
+    /// A plain tone curve with no colour of its own (#91), baked by research/scripts/bake_standard.py.
+    case standard
     case provia
     case classicChrome
     case portra400vc
@@ -9,6 +13,7 @@ public enum FilmSimulation: String, CaseIterable, Codable, Sendable {
     /// (Fujifilm, Kodak). Case names and raw values keep the source so stored recipes still decode.
     public var displayName: String {
         switch self {
+        case .standard: return "スタンダード"
         case .provia: return "ナチュラル"
         case .classicChrome: return "ネガフィルム"
         case .portra400vc: return "アメリカ"
@@ -17,9 +22,11 @@ public enum FilmSimulation: String, CaseIterable, Codable, Sendable {
 
     /// Resource name (without ".cube") of the LUT in the app bundle. The Fujifilm files come
     /// from the GFX ETERNA 55 LUT package via scripts/fetch_luts.sh; Portra 400VC is baked from
-    /// Kodak's datasheet by research/scripts/bake_negative.py and committed.
+    /// Kodak's datasheet by research/scripts/bake_negative.py and the standard look by
+    /// research/scripts/bake_standard.py, both committed.
     public var lutFileName: String {
         switch self {
+        case .standard: return "Standard_65grid"
         case .provia: return "FLog2_to_PROVIA_65grid_V.1.00"
         case .classicChrome: return "FLog2_to_CLASSIC-CHROME_65grid_V.1.00"
         case .portra400vc: return "Portra400VC_65grid"
@@ -31,7 +38,7 @@ public enum FilmSimulation: String, CaseIterable, Codable, Sendable {
     public var usesXSeriesShoulder: Bool {
         switch self {
         case .provia, .classicChrome: return true
-        case .portra400vc: return false
+        case .standard, .portra400vc: return false
         }
     }
 
@@ -39,7 +46,7 @@ public enum FilmSimulation: String, CaseIterable, Codable, Sendable {
     public var usesWarmHue: Bool {
         switch self {
         case .provia: return true
-        case .classicChrome, .portra400vc: return false
+        case .standard, .classicChrome, .portra400vc: return false
         }
     }
 }

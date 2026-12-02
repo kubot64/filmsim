@@ -3,6 +3,10 @@ import XCTest
 @testable import FilmSimCore
 
 final class RecipeBookTests: XCTestCase {
+    /// The three looks the strip had before the standard one (#91). Tests that count positions
+    /// on the strip start from these, so adding a look does not shift them.
+    private let threeLooks: [FilmSimulation] = [.provia, .classicChrome, .portra400vc]
+
     func testInitialHasOnePlainRecipePerFilmSimulation() {
         let book = RecipeBook.initial()
         XCTAssertEqual(book.recipes.map(\.name), FilmSimulation.allCases.map(\.displayName))
@@ -241,7 +245,7 @@ final class RecipeBookTests: XCTestCase {
     /// A recipe the user adjusted on a missing look stays, with its adjustments, on the first available look.
     func testAnAdjustedRecipeOnAMissingLookMovesToAnAvailableOne() {
         var book = RecipeBook.initial()
-        book.select(book.recipes[1].id)
+        book.select(book.recipes[2].id)
         var adjusted = book.selected.recipe
         adjusted.grainStrength = .strong
         book.updateSelected(adjusted)
@@ -288,6 +292,59 @@ final class RecipeBookTests: XCTestCase {
         book.removeImportedLUT(named: "FLog2_to_PROVIA", available: [.portra400vc])
         XCTAssertEqual(book.selected.recipe.filmSimulation, .portra400vc)
         XCTAssertEqual(book.selected.recipe.shadow, 1)
+    }
+
+    /// The App Store build ships the standard look and Portra (ADR 0010): recipes on Fujifilm's
+    /// looks move to the standard one, the first it ships.
+    func testTheAppStoreBuildMovesRecipesToTheStandardLook() {
+        var book = RecipeBook.initial()
+        let proviaID = book.recipes.first { $0.recipe.filmSimulation == .provia }!.id
+        book.select(proviaID)
+        var adjusted = book.selected.recipe
+        adjusted.highlight = 1
+        book.updateSelected(adjusted)
+        book.moveOffMissingLooks(available: [.standard, .portra400vc])
+        XCTAssertEqual(book.recipes.map(\.recipe.filmSimulation), [.standard, .standard, .portra400vc])
+        XCTAssertEqual(book.selected.id, proviaID)
+        XCTAssertEqual(book.selected.recipe.highlight, 1)
+    }
+
+    // MARK: - A look added in an update (#91)
+
+    /// A book saved before the standard look existed gets its plain recipe, at the end.
+    func testALookAddedInAnUpdateGetsARecipeAtLaunch() {
+        var book = RecipeBook.initial(available: threeLooks)
+        let selected = book.selected.id
+        book.addMissingBuiltInLooks(available: FilmSimulation.allCases)
+        XCTAssertEqual(book.recipes.map(\.name), ["ナチュラル", "ネガフィルム", "アメリカ", "スタンダード"])
+        XCTAssertEqual(book.recipes.last?.recipe, plain(.standard))
+        XCTAssertEqual(book.selected.id, selected)
+        let before = book
+        book.addMissingBuiltInLooks(available: FilmSimulation.allCases)
+        XCTAssertEqual(book, before)
+    }
+
+    /// A hidden recipe counts, like a hidden LUT recipe; one on an imported LUT does not.
+    func testAHiddenRecipeCountsAndALUTRecipeDoesNot() {
+        var book = RecipeBook.initial(available: [.standard, .portra400vc])
+        book.setHidden(book.recipes[0].id, true)
+        book.addMissingBuiltInLooks(available: [.standard, .portra400vc])
+        XCTAssertEqual(book.recipes.count, 2)
+
+        var onLUT = RecipeBook.initial(available: [.portra400vc])
+        onLUT.addImportedLUT(named: "Kodak", displayName: "Kodak")
+        onLUT.select(onLUT.recipes.last!.id)
+        var recipe = onLUT.selected.recipe
+        recipe.filmSimulation = .standard  // what it renders if the LUT can't be read
+        onLUT.updateSelected(recipe)
+        onLUT.addMissingBuiltInLooks(available: [.standard, .portra400vc])
+        XCTAssertTrue(onLUT.recipes.contains { $0.recipe == plain(.standard) })
+    }
+
+    private func plain(_ look: FilmSimulation) -> Recipe {
+        var recipe = Recipe()
+        recipe.filmSimulation = look
+        return recipe
     }
 
     func testEveryLookAvailableChangesNothing() {
@@ -345,7 +402,7 @@ final class RecipeBookTests: XCTestCase {
     }
 
     func testDuplicateInsertsAfterSourceSelectsCopyAndMakesUniqueNames() {
-        var book = RecipeBook.initial()
+        var book = RecipeBook.initial(available: threeLooks)
         let sourceID = book.recipes[0].id
         let copy1 = book.duplicate(sourceID)
         XCTAssertNotNil(copy1)
@@ -391,7 +448,7 @@ final class RecipeBookTests: XCTestCase {
     }
 
     func testHideAndUnhideAndCannotHideLastVisibleRecipe() {
-        var book = RecipeBook.initial()
+        var book = RecipeBook.initial(available: threeLooks)
         let ids = book.recipes.map(\.id)
         XCTAssertTrue(book.canHide(ids[0]))
 
@@ -451,7 +508,7 @@ final class RecipeBookTests: XCTestCase {
     }
 
     func testMoveVisibleReordersStripAndKeepsHiddenInPlace() {
-        var book = RecipeBook.initial()
+        var book = RecipeBook.initial(available: threeLooks)
         book.addImportedLUT(named: "Kodak", displayName: "Kodak")
         // [0: ナチュラル, 1: ネガフィルム(hidden), 2: アメリカ, 3: Kodak]
         let ids = book.recipes.map(\.id)

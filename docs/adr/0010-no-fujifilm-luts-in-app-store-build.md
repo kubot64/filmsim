@@ -10,6 +10,6 @@ App Store に出すのは Release 構成のビルドで、ビルドの設定で�
 
 ## Consequences
 
-- App Store 版の組み込みのルックは「アメリカ」（Portra 400VC、Kodak の技術資料から自分で焼いたもの）だけになる
+- App Store 版の組み込みのルックは「アメリカ」（Portra 400VC、Kodak の技術資料から自分で焼いたもの）だけになる（のちに [0013](0013-standard-look-without-colour.md) で「スタンダード」を足し、移る先もそちらにした）
 - 公式 LUT の代わりに、それに似せた LUT を自分で焼いて入れることはしない。公式 LUT から作ったものは、やはり再配布に当たりうるため
 - 組み込みの Provia / Classic Chrome を使っていたレシピを持つ人は、App Store 版ではいない（新しく入れるので）。それでも、Debug 版の記録を持ち込んだ場合に備え、レシピはあるルックに移す

@@ -240,14 +240,14 @@ final class InvariantTests: XCTestCase {
         }
     }
 
-    /// INV-BOOK-3: in either build (Debug ships every built-in look, the App Store build only Portra,
+    /// INV-BOOK-3: in either build (Debug ships every built-in look, the App Store build the standard look and Portra,
     /// ADR 0010), whatever the user did to the saved recipes, after launch no recipe falls back to
     /// a look the build doesn't ship, not even one on an imported LUT, some recipe is visible and
     /// selected, and the adjustments of every recipe the user changed are kept.
     func testNoRecipeRendersAMissingLook() {
         var rng = SplitMix64(seed: 8)
         let luts = ["Kodak", "FLog2_to_PROVIA"]
-        let builds: [[FilmSimulation]] = [FilmSimulation.allCases, [.portra400vc]]
+        let builds: [[FilmSimulation]] = [FilmSimulation.allCases, [.standard, .portra400vc]]
         let names = ["", "別名", " お気に入り "]
         for seed in 0..<cases {
             let available = builds.randomElement(using: &rng)!
@@ -313,13 +313,63 @@ final class InvariantTests: XCTestCase {
         }
     }
 
+    /// INV-BOOK-5: in either build, whatever the user did to the saved recipes (switch looks or
+    /// LUTs, duplicate, hide), after launch every built-in look the build ships is rendered by some
+    /// recipe that is not on an imported LUT (#91), so a look added in an update can be chosen.
+    func testEveryShippedLookHasARecipeAfterLaunch() {
+        var rng = SplitMix64(seed: 10)
+        let builds: [[FilmSimulation]] = [FilmSimulation.allCases, [.standard, .portra400vc]]
+        for seed in 0..<cases {
+            let available = builds.randomElement(using: &rng)!
+            // A book saved by an older build lacks the looks added since.
+            let older = Array(FilmSimulation.allCases.dropFirst(Int.random(in: 0...1, using: &rng)))
+            var book = RecipeBook.initial(available: older)
+            var steps: [String] = ["available \(available)", "older \(older)"]
+            for _ in 0..<Int.random(in: 0...12, using: &rng) {
+                switch Int.random(in: 0..<5, using: &rng) {
+                case 0:
+                    var recipe = book.selected.recipe
+                    recipe.filmSimulation = FilmSimulation.allCases.randomElement(using: &rng)!
+                    recipe.importedLUT = Bool.random(using: &rng) ? "Kodak" : nil
+                    book.updateSelected(recipe)
+                    steps.append("update \(recipe.filmSimulation) \(recipe.importedLUT ?? "")")
+                case 1:
+                    book.duplicate(book.recipes.randomElement(using: &rng)!.id)
+                    steps.append("duplicate")
+                case 2:
+                    let hide = Bool.random(using: &rng)
+                    book.setHidden(book.recipes.randomElement(using: &rng)!.id, hide)
+                    steps.append("hide \(hide)")
+                case 3:
+                    book.moveOffMissingLooks(available: available)
+                    book.addMissingBuiltInLooks(available: available)
+                    steps.append("launch")
+                default:
+                    book.select(book.recipes.randomElement(using: &rng)!.id)
+                    steps.append("select")
+                }
+            }
+            book.moveOffMissingLooks(available: available)
+            book.addMissingBuiltInLooks(available: available)
+            for look in available {
+                XCTAssertTrue(
+                    book.recipes.contains { $0.recipe.importedLUT == nil && $0.recipe.filmSimulation == look },
+                    "case \(seed): \(look) after \(steps)")
+            }
+            for saved in book.recipes {
+                XCTAssertTrue(
+                    available.contains(saved.recipe.filmSimulation), "case \(seed): \(saved.name) after \(steps)")
+            }
+        }
+    }
+
     /// INV-BOOK-4: at every step of any edit sequence, the book has at least one visible recipe,
     /// `selectedID` points to a visible recipe, every recipe has a non-blank name, and reordering
     /// visible recipes never drops, duplicates or unhides/hides any recipe.
     func testVisibleAndSelectedInvariantsAlwaysHold() {
         var rng = SplitMix64(seed: 9)
         let luts = ["Kodak", "FLog2_to_PROVIA"]
-        let builds: [[FilmSimulation]] = [FilmSimulation.allCases, [.portra400vc]]
+        let builds: [[FilmSimulation]] = [FilmSimulation.allCases, [.standard, .portra400vc]]
         let names = ["", "   ", "\n", "夜", " お気に入り ", "Portra 400"]
         for seed in 0..<cases {
             let available = builds.randomElement(using: &rng)!

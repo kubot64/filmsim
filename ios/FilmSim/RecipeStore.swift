@@ -20,6 +20,7 @@ final class RecipeStore: ObservableObject {
         let library = LUTLibrary.shared
         book.addMissingImportedLUTs(library.names.map { ($0, library.displayName(for: $0)) })
         book.moveOffMissingLooks(available: BundledLooks.available)
+        book.addMissingBuiltInLooks(available: BundledLooks.available)
         self.book = book
         defaults.set(book.encoded, forKey: RecipeBook.storageKey)
     }

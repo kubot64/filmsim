@@ -21,7 +21,7 @@ for arg in "$@"; do
 done
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-main=$(dirname "$(cd "$(git -C "$root" rev-parse --git-common-dir)" && pwd)")
+main=$(dirname "$(cd "$root" && cd "$(git rev-parse --git-common-dir)" && pwd)")
 env_device=${DEVICE:-}
 # shellcheck source=/dev/null
 [ -f "$root/.device.env" ] && . "$root/.device.env"

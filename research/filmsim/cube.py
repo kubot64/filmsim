@@ -29,7 +29,7 @@ class CubeLUT:
         dmin = np.zeros(3)
         dmax = np.ones(3)
         rows: list[list[float]] = []
-        for raw in Path(path).read_text().splitlines():
+        for raw in Path(path).read_text(encoding="utf-8-sig").splitlines():
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
@@ -44,10 +44,24 @@ class CubeLUT:
                 dmin = np.array([float(v) for v in rest])
             elif key == "DOMAIN_MAX":
                 dmax = np.array([float(v) for v in rest])
+            elif key == "LUT_3D_INPUT_RANGE":
+                if len(rest) != 2:
+                    raise ValueError(f"{path}: invalid LUT_3D_INPUT_RANGE")
+                dmin = np.full(3, float(rest[0]))
+                dmax = np.full(3, float(rest[1]))
             else:
-                rows.append([float(key)] + [float(v) for v in rest])
+                if len(rest) != 2:
+                    continue
+                try:
+                    rows.append([float(key), float(rest[0]), float(rest[1])])
+                except ValueError:
+                    continue
         if size is None:
             raise ValueError(f"{path}: LUT_3D_SIZE missing")
+        if size < 2:
+            raise ValueError(f"{path}: LUT_3D_SIZE must be at least 2, got {size}")
+        if not np.all(dmax > dmin):
+            raise ValueError(f"{path}: invalid domain {dmin}..{dmax}")
         data = np.asarray(rows, dtype=np.float64)
         if data.shape != (size**3, 3):
             raise ValueError(f"{path}: expected {size**3} rows, got {data.shape[0]}")

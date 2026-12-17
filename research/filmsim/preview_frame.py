@@ -160,6 +160,7 @@ def match_stops(frame_linear: np.ndarray, photo_linear: np.ndarray, space: RGBSp
         y = luminance(np.asarray(img, dtype=np.float64), space)
         short, long = MATCH_GRID
         rows, cols = (short, long) if y.shape[0] <= y.shape[1] else (long, short)
+        rows, cols = min(rows, y.shape[0]), min(cols, y.shape[1])
         medians.append(float(np.median(block_means(y, rows, cols))))
     frame_median, photo_median = medians
     if frame_median <= 0 or photo_median <= 0:

@@ -74,4 +74,10 @@ final class CubeLUTTests: XCTestCase {
         XCTAssertEqual(lut.size, 2)
         XCTAssertEqual(lut.title, "")
     }
+
+    func testStripsUTF8BOM() throws {
+        let lut = try CubeLUT(text: "\u{FEFF}TITLE \"bom\"\nLUT_3D_SIZE 2\n" + unitRows(2))
+        XCTAssertEqual(lut.title, "bom")
+        XCTAssertEqual(lut.size, 2)
+    }
 }

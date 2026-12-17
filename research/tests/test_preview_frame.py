@@ -118,6 +118,12 @@ def test_match_stops_is_limited_and_zero_for_black():
     assert match_stops(np.zeros_like(frame), frame, P3_D65) == 0.0
 
 
+def test_match_stops_handles_images_smaller_than_grid():
+    frame = np.full((8, 10, 3), 0.1)
+    photo = np.full((12, 16, 3), 0.4)
+    assert match_stops(frame, photo, P3_D65) == pytest.approx(-2.0, abs=1e-9)
+
+
 def test_scale_saturation_keeps_luminance_and_greys():
     from filmsim.anchor import luminance
 

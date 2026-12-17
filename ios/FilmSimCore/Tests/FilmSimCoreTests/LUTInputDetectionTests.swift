@@ -28,6 +28,8 @@ final class LUTInputDetectionTests: XCTestCase {
         XCTAssertEqual(
             detect("warm.cube", "TITLE \"Warm look for S-Log3 / S-Gamut3.Cine\"\n"), .supported(.sLog3SGamut3Cine))
         XCTAssertEqual(detect("warm.cube", "# Input: F-Log2\n"), .supported(.fLog2))
+        XCTAssertEqual(detect("warm.cube", "\u{FEFF}TITLE \"Warm look for F-Log2\"\n"), .supported(.fLog2))
+        XCTAssertEqual(detect("warm.cube", "\u{FEFF}# Input: F-Log2\n"), .supported(.fLog2))
     }
 
     func testUnclearOrUnsupportedIsRefused() {

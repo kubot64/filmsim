@@ -54,8 +54,14 @@ public struct Pipeline {
     /// `exposureCompensation` is the shot's capture-time compensation in EV (`ExposureCompensation`).
     /// `grainPixelScale` multiplies the grain sigma. Pass the CIRAWFilter scale used for
     /// a preview so grain stays the same size relative to the frame.
+    /// `grainOffset` fixes the grain pattern when passed explicitly (e.g., in tests); nil draws a
+    /// random offset per render.
     public func render(
-        _ linear: CIImage, recipe: Recipe, exposureCompensation: Double = 0, grainPixelScale: Double = 1
+        _ linear: CIImage,
+        recipe: Recipe,
+        exposureCompensation: Double = 0,
+        grainPixelScale: Double = 1,
+        grainOffset: CGPoint? = nil
     ) -> CIImage? {
         guard let look = ResolvedLook.resolve(recipe, builtIn: luts, imported: importedLUTs) else { return nil }
         let lut = look.lut
@@ -87,6 +93,7 @@ public struct Pipeline {
             strength: recipe.grainStrength,
             size: recipe.grainSize,
             pixelScale: grainPixelScale,
+            noiseOffset: grainOffset ?? Grain.randomOffset(),
             kernel: kernels.grain
         )
         return out

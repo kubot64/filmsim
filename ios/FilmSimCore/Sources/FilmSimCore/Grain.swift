@@ -39,30 +39,58 @@ public enum Grain {
         return 1 / (stdIn * sumOfSquares)
     }
 
+    /// Random integer-pixel offset for `noiseImage` so each capture gets a distinct grain field.
+    public static func randomOffset() -> CGPoint {
+        CGPoint(x: Int.random(in: -10_000...10_000), y: Int.random(in: -10_000...10_000))
+    }
+
+    static func noiseImage(
+        extent: CGRect,
+        size: GrainSize,
+        pixelScale: Double = 1,
+        noiseOffset: CGPoint = .zero
+    ) -> CIImage? {
+        let sigma = size.sigma * pixelScale
+        let gain = unitNoiseGain(sigma: sigma)
+        let pad = CGFloat(max(sigma * 4, 2))
+        let expanded = extent.insetBy(dx: -pad, dy: -pad)
+        guard let random = CIFilter.randomGenerator().outputImage else { return nil }
+        // Integer-pixel translation shifts the crop window into `CIRandomGenerator` without
+        // bilinear interpolation, which would attenuate the noise standard deviation.
+        let shifted =
+            noiseOffset == .zero
+            ? random
+            : random.transformed(
+                by: CGAffineTransform(translationX: noiseOffset.x.rounded(), y: noiseOffset.y.rounded()))
+        // Scale uniform [0, 1] noise to mean 0, std ≈ 1 after the blur (ColorMatrixVectors rows).
+        var matrix = ColorMatrixVectors(r: [gain, 0, 0], g: [0, 0, 0], b: [0, 0, 0]).ciColorMatrixParameters
+        matrix["inputBiasVector"] = CIVector(x: CGFloat(-0.5 * gain), y: 0, z: 0, w: 0)
+        let noise =
+            shifted
+            .cropped(to: expanded)
+            .applyingFilter("CIColorMatrix", parameters: matrix)
+            .clampedToExtent()
+            .applyingGaussianBlur(sigma: sigma)
+            .cropped(to: extent)
+        return noise
+    }
+
     public static func apply(
         to image: CIImage,
         strength: GrainStrength,
         size: GrainSize,
         pixelScale: Double = 1,
+        noiseOffset: CGPoint = .zero,
         kernel: CIColorKernel
     ) -> CIImage {
         let amp = strength.amplitude
         if amp == 0 { return image }
-        let sigma = size.sigma * pixelScale
-        let gain = unitNoiseGain(sigma: sigma)
-        let pad = CGFloat(max(sigma * 4, 2))
-        let expanded = image.extent.insetBy(dx: -pad, dy: -pad)
-        guard let random = CIFilter.randomGenerator().outputImage else { return image }
-        // Scale uniform [0, 1] noise to mean 0, std ≈ 1 after the blur (ColorMatrixVectors rows).
-        var matrix = ColorMatrixVectors(r: [gain, 0, 0], g: [0, 0, 0], b: [0, 0, 0]).ciColorMatrixParameters
-        matrix["inputBiasVector"] = CIVector(x: CGFloat(-0.5 * gain), y: 0, z: 0, w: 0)
-        let noise =
-            random
-            .cropped(to: expanded)
-            .applyingFilter("CIColorMatrix", parameters: matrix)
-            .clampedToExtent()
-            .applyingGaussianBlur(sigma: sigma)
-            .cropped(to: image.extent)
+        guard
+            let noise = noiseImage(
+                extent: image.extent, size: size, pixelScale: pixelScale, noiseOffset: noiseOffset)
+        else {
+            return image
+        }
         return kernel.apply(
             extent: image.extent,
             arguments: [image, noise, NSNumber(value: Float(amp))]

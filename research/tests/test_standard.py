@@ -25,7 +25,13 @@ def colorchecker_linear() -> np.ndarray:
     d65 = colour.SDS_ILLUMINANTS["D65"].copy().align(shape)
     sds = colour.SDS_COLOURCHECKERS["ColorChecker N Ohta"].values()
     xyz = np.array(
-        [colour.sd_to_XYZ(sd.copy().align(shape), cmfs=cmfs, illuminant=d65) / 100 for sd in sds]
+        [
+            colour.sd_to_XYZ(
+                sd.copy().align(shape), cmfs=cmfs, illuminant=d65, method="Integration"
+            )
+            / 100
+            for sd in sds
+        ]
     )
     return xyz @ BT2020.from_xyz().T
 

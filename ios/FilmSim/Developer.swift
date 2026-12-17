@@ -434,7 +434,6 @@ private final class RenderBox: @unchecked Sendable {
     /// Replace the color space tag. The new image keeps the same data provider, so the pixels are not copied.
     private static func retag(_ image: CGImage, as colorSpace: CGColorSpace) -> CGImage? {
         guard let provider = image.dataProvider else { return nil }
-        let info = CGBitmapInfo(rawValue: image.bitmapInfo.rawValue | image.alphaInfo.rawValue)
         return CGImage(
             width: image.width,
             height: image.height,
@@ -442,7 +441,7 @@ private final class RenderBox: @unchecked Sendable {
             bitsPerPixel: image.bitsPerPixel,
             bytesPerRow: image.bytesPerRow,
             space: colorSpace,
-            bitmapInfo: info,
+            bitmapInfo: image.bitmapInfo,
             provider: provider,
             decode: nil,
             shouldInterpolate: true,

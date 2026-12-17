@@ -14,12 +14,6 @@ public enum FocalLength: Int, CaseIterable, Codable, Sendable {
     public var millimeters: Double { Double(rawValue) }
     public var displayName: String { "\(rawValue)mm" }
 
-    /// The next choice, wrapping 35 → 24. The camera screen's button steps through them.
-    public var next: FocalLength {
-        let all = Self.allCases
-        return all[(all.firstIndex(of: self)! + 1) % all.count]
-    }
-
     /// The stored choice, or the default when nothing (or an unknown value) is stored.
     public static func stored(in defaults: UserDefaults = .standard) -> FocalLength {
         FocalLength(rawValue: defaults.integer(forKey: storageKey)) ?? .default

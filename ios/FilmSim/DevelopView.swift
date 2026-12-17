@@ -37,6 +37,7 @@ struct DevelopView: View {
     /// One preview develop runs at a time. A newer recipe only replaces the single waiting request.
     @State private var renderGeneration = 0
     @State private var renderTask: Task<Void, Never>?
+    @State private var isSaving = false
 
     private var recipe: Binding<Recipe> { recipes.current }
 
@@ -102,11 +103,15 @@ struct DevelopView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("写真を保存") { Task { await save() } }.disabled(rawData == nil)
+                    Button("写真を保存") { Task { await save() } }.disabled(rawData == nil || isSaving)
                 }
             }
             .onChange(of: picked) { _, item in Task { await load(item) } }
             .onAppear { scheduleRender() }
+            .onDisappear {
+                renderTask?.cancel()
+                renderTask = nil
+            }
             .onChange(of: recipes.selected.recipe) { _, _ in scheduleRender() }
             .onChange(of: focalLength) { _, _ in scheduleRender() }
             .onChange(of: exposureCompensation) { _, _ in scheduleRender() }
@@ -154,7 +159,7 @@ struct DevelopView: View {
             if renderGeneration != epoch || recipe.wrappedValue != current || focalLength != currentFocal
                 || exposureCompensation != currentCompensation
             {
-                guard renderGeneration != epoch, self.rawData != nil else { return }
+                guard self.rawData != nil else { return }
                 continue
             }
             if let cg = rendered.image {
@@ -169,7 +174,9 @@ struct DevelopView: View {
     }
 
     private func save() async {
-        guard let rawData else { return }
+        guard let rawData, !isSaving else { return }
+        isSaving = true
+        defer { isSaving = false }
         let recipe = recipes.selected
         let focal = focalLength
         let result = await Developer.shared.developAndSave(

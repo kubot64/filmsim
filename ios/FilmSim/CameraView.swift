@@ -9,6 +9,7 @@ import SwiftUI
 /// everything stays where it is and only labels and icons turn (like the system Camera app).
 /// Taking a photo darkens the preview for a moment. Volume buttons take one too (iOS 17.2+).
 struct CameraView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var camera = CameraController()
     @ObservedObject private var recipes = RecipeStore.shared
     @ObservedObject private var shots = ShotStore.shared
@@ -68,6 +69,14 @@ struct CameraView: View {
         .sheet(isPresented: $showsSettings, onDismiss: camera.applyStoredSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showsReview) { ReviewView() }
         .task { await camera.start() }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background: camera.stop()
+            case .active: camera.resumeIfConfigured()
+            default: break
+            }
+        }
+        .onDisappear { camera.stop() }
         .task(id: currentRecipe) { await camera.updatePreviewLook(currentRecipe) }
         .task(id: "\(exposureTouches) \(dialMoving)") {
             guard adjustingExposure, !dialMoving else { return }

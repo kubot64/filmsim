@@ -3,14 +3,14 @@ import FilmSimCore
 
 /// Shared `.photo` preset session wiring for capture and the RAW survey.
 enum PhotoSessionBuilder {
-    struct Configured {
+    struct Configured: Sendable {
         let maxPhotoSize: String
         let sensorAspect: Double?
         let dimensionList: String
     }
 
     /// `Result`'s failure must be `Error`; Japanese status strings stay plain `String` here.
-    enum Outcome {
+    enum Outcome: Sendable {
         case success(Configured)
         case failure(String)
     }

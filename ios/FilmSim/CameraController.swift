@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor
 final class CameraController: NSObject, ObservableObject {
     let session = AVCaptureSession()
+    private let sessionQueue = DispatchQueue(label: "CameraController.session")
     private let output = AVCapturePhotoOutput()
     /// Frames for the live preview with the film simulation (#50).
     private let videoOutput = AVCaptureVideoDataOutput()
@@ -78,6 +79,14 @@ final class CameraController: NSObject, ObservableObject {
         var photoError: Error?
     }
 
+    private struct SessionSetupBox: @unchecked Sendable {
+        let session: AVCaptureSession
+        let device: AVCaptureDevice
+        let output: AVCapturePhotoOutput
+        let videoOutput: AVCaptureVideoDataOutput
+        let previewRenderer: PreviewRenderer?
+    }
+
     func start() async {
         applyStoredExposureBias()
         #if targetEnvironment(simulator)
@@ -87,20 +96,49 @@ final class CameraController: NSObject, ObservableObject {
         #endif
     }
 
+    func stop() {
+        settleWait?.cancel()
+        settleWait = nil
+        sessionQueue.async { [session] in
+            if session.isRunning { session.stopRunning() }
+        }
+    }
+
+    func resumeIfConfigured() {
+        guard device != nil else { return }
+        applyStoredSettings()
+        sessionQueue.async { [session] in
+            if !session.isRunning { session.startRunning() }
+        }
+    }
+
     private func startCamera() async {
         guard await AVCaptureDevice.requestAccess(for: .video) else {
             fail("カメラの許可がありません"); return
         }
         // `.task` runs again each time the Camera tab reappears; configure the session only once.
         guard device == nil else {
-            applyStoredSettings()
-            Task.detached { [session] in if !session.isRunning { session.startRunning() } }
+            resumeIfConfigured()
             return
         }
         guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
             fail("広角カメラがありません"); return
         }
-        switch PhotoSessionBuilder.configurePhotoSession(session, device: device, output: output) {
+        let box = SessionSetupBox(
+            session: session, device: device, output: output, videoOutput: videoOutput,
+            previewRenderer: previewRenderer)
+        let outcome = await withCheckedContinuation { continuation in
+            sessionQueue.async {
+                let result = PhotoSessionBuilder.configurePhotoSession(
+                    box.session, device: box.device, output: box.output)
+                if case .success = result {
+                    Self.addPreviewOutput(
+                        to: box.session, videoOutput: box.videoOutput, previewRenderer: box.previewRenderer)
+                }
+                continuation.resume(returning: result)
+            }
+        }
+        switch outcome {
         case .failure(let message):
             fail(message)
             return
@@ -124,12 +162,13 @@ final class CameraController: NSObject, ObservableObject {
                     MainActor.assumeIsolated { self?.lensMoved(to: position) }
                 }
             }
-            addPreviewOutput()
             setFocalLength(FocalLength.stored())
             exposeAtZeroBias(device)
             reportBayerStatus(maxPhotoSize: info.maxPhotoSize, dimensionList: info.dimensionList)
         }
-        Task.detached { [session] in session.startRunning() }
+        sessionQueue.async { [session] in
+            if !session.isRunning { session.startRunning() }
+        }
     }
 
     #if targetEnvironment(simulator)
@@ -163,7 +202,11 @@ final class CameraController: NSObject, ObservableObject {
     }
 
     /// Frames stay in the sensor-native orientation; `PreviewRenderer` crops and turns them.
-    private func addPreviewOutput() {
+    nonisolated private static func addPreviewOutput(
+        to session: AVCaptureSession,
+        videoOutput: AVCaptureVideoDataOutput,
+        previewRenderer: PreviewRenderer?
+    ) {
         guard let previewRenderer else { return }
         videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         videoOutput.alwaysDiscardsLateVideoFrames = true

@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var showsDevelop = false
     @ObservedObject private var library = LUTLibrary.shared
     @State private var isImporting = false
+    @State private var isImportingFiles = false
     @State private var importMessage: String?
     /// The import being renamed, and the text field's contents.
     @State private var renaming: String?
@@ -127,7 +128,8 @@ struct SettingsView: View {
     /// on the strip (the LUT's recipe).
     private var importSection: some View {
         Section {
-            Button("LUT を読み込む…") { isImporting = true }
+            Button(isImportingFiles ? "読み込んでいます…" : "LUT を読み込む…") { isImporting = true }
+                .disabled(isImportingFiles)
             ForEach(library.names, id: \.self) { name in
                 Button {
                     newName = library.displayName(for: name)
@@ -161,7 +163,11 @@ struct SettingsView: View {
         ) { result in
             switch result {
             case .success(let urls):
-                importMessage = library.importFiles(urls).lines.joined(separator: "\n")
+                Task {
+                    isImportingFiles = true
+                    defer { isImportingFiles = false }
+                    importMessage = await library.importFiles(urls).lines.joined(separator: "\n")
+                }
             case .failure(let error):
                 importMessage = error.localizedDescription
             }

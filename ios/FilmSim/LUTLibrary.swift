@@ -35,47 +35,62 @@ final class LUTLibrary: ObservableObject {
     /// anything else is refused, not guessed. A LUT for S-Log3 is re-baked to take F-Log2 codes
     /// first, so the pipeline never needs to know. A file with the same name replaces the
     /// earlier import.
-    func importFiles(_ urls: [URL]) -> ImportReport {
-        var report = ImportReport()
-        for url in urls {
-            let file = url.lastPathComponent
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            // Check the size before reading, so a huge file cannot use up memory.
-            let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            guard bytes <= CubeLUT.maxFileBytes else {
-                report.lines.append("\(file)：読み込みませんでした。\(CubeLUT.ParseError.tooLarge.message)"); continue
-            }
-            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
-                report.lines.append("\(file)：読めません"); continue
-            }
-            let lut: CubeLUT
-            do {
-                lut = try CubeLUT(data: data)
-            } catch let error as CubeLUT.ParseError {
-                report.lines.append("\(file)：読み込みませんでした。\(error.message)"); continue
-            } catch {
-                report.lines.append("\(file)：読めません"); continue
-            }
-            let text = String(decoding: data, as: UTF8.self)
-            switch LUTInputDetection.detect(fileName: file, cubeText: text) {
-            case .unsupported(let reason):
-                report.lines.append("\(file)：読み込みませんでした。\(reason)")
-            case .supported(let input):
-                let name = ImportedLUT.name(forFileName: file)
-                let stored = input == .fLog2 ? text : lut.convertedToFLog2(from: input).cubeText
+    func importFiles(_ urls: [URL]) async -> ImportReport {
+        let targetFolder = folder
+        let (lines, importedNames) = await Task.detached(priority: .userInitiated) {
+            var lines: [String] = []
+            var importedNames: [String] = []
+            for url in urls {
+                let file = url.lastPathComponent
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                // Check the size before reading, so a huge file cannot use up memory.
+                let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                guard bytes <= CubeLUT.maxFileBytes else {
+                    lines.append("\(file)：読み込みませんでした。\(CubeLUT.ParseError.tooLarge.message)"); continue
+                }
+                guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+                    lines.append("\(file)：読めません"); continue
+                }
+                guard data.count <= CubeLUT.maxFileBytes else {
+                    lines.append("\(file)：読み込みませんでした。\(CubeLUT.ParseError.tooLarge.message)"); continue
+                }
+                guard let text = String(data: data, encoding: .utf8) else {
+                    lines.append("\(file)：読み込みませんでした。\(CubeLUT.ParseError.badValue("UTF-8 ではない").message)")
+                    continue
+                }
+                let lut: CubeLUT
                 do {
-                    try stored.write(to: fileURL(for: name), atomically: true, encoding: .utf8)
-                    RecipeStore.shared.lutImported(named: name, displayName: displayName(for: name))
-                    report.lines.append("\(file)：\(input.displayName) 用として読み込みました")
+                    lut = try CubeLUT(text: text)
+                } catch let error as CubeLUT.ParseError {
+                    lines.append("\(file)：読み込みませんでした。\(error.message)"); continue
                 } catch {
-                    report.lines.append("\(file)：保存できません（\(error.localizedDescription)）")
+                    lines.append("\(file)：読めません"); continue
+                }
+                switch LUTInputDetection.detect(fileName: file, cubeText: text) {
+                case .unsupported(let reason):
+                    lines.append("\(file)：読み込みませんでした。\(reason)")
+                case .supported(let input):
+                    let name = ImportedLUT.name(forFileName: file)
+                    let stored = input == .fLog2 ? text : lut.convertedToFLog2(from: input).cubeText
+                    let dest = targetFolder.appendingPathComponent(name).appendingPathExtension("cube")
+                    do {
+                        try stored.write(to: dest, atomically: true, encoding: .utf8)
+                        importedNames.append(name)
+                        lines.append("\(file)：\(input.displayName) 用として読み込みました")
+                    } catch {
+                        lines.append("\(file)：保存できません（\(error.localizedDescription)）")
+                    }
                 }
             }
+            return (lines, importedNames)
+        }.value
+        for name in importedNames {
+            RecipeStore.shared.lutImported(named: name, displayName: displayName(for: name))
         }
         refresh()
         Developer.shared.reloadImportedLUTs()
-        return report
+        return ImportReport(lines: lines)
     }
 
     func displayName(for name: String) -> String {

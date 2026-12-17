@@ -65,6 +65,7 @@ public struct CubeLUT: Sendable {
                     throw ParseError.badSize(String(line.prefix(40)))
                 }
                 size = n
+                floats.reserveCapacity(n * n * n * 4)
             case "LUT_1D_SIZE": throw ParseError.unsupported1D
             case "DOMAIN_MIN", "DOMAIN_MAX":
                 // Only the default domain: a LUT over another input range would read our codes wrong.

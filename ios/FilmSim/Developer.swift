@@ -191,8 +191,10 @@ final class Developer {
             // is cropped and graded, so Photos does not treat it as the same picture as the RAW.
             try await PHPhotoLibrary.shared().performChanges {
                 if let heic {
+                    let opts = PHAssetResourceCreationOptions()
+                    opts.originalFilename = stem + ".HEIC"
                     let request = PHAssetCreationRequest.forAsset()
-                    request.addResource(with: .photo, data: heic, options: nil)
+                    request.addResource(with: .photo, data: heic, options: opts)
                     ids.heic = request.placeholderForCreatedAsset?.localIdentifier
                 }
                 if saveDNG {
@@ -369,15 +371,14 @@ private final class RenderBox: @unchecked Sendable {
         else {
             return nil
         }
+        let source = PhotoMetadata.sourceProperties(from: rawData)
         let props =
-            [
-                kCGImageDestinationLossyCompressionQuality as String: 0.95,
-                kCGImagePropertyTIFFDictionary as String: [kCGImagePropertyTIFFSoftware as String: AppVersion.software],
-                // The dial's value. The DNG records ±0: the camera was not asked for it (#65).
-                kCGImagePropertyExifDictionary as String: [
-                    kCGImagePropertyExifExposureBiasValue as String: exposureCompensation
-                ]
-            ] as CFDictionary
+            PhotoMetadata.heicProperties(
+                from: source,
+                software: AppVersion.software,
+                exposureCompensation: exposureCompensation,
+                focalLength: focalLength
+            ) as CFDictionary
         CGImageDestinationAddImage(dest, cg, props)
         guard CGImageDestinationFinalize(dest) else { return nil }
         return data as Data

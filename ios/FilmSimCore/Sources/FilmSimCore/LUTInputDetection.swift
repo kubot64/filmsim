@@ -6,10 +6,18 @@ import Foundation
 /// Only the file name, TITLE and comment lines are read. Anything unclear or not supported is
 /// refused rather than guessed: a LUT read with the wrong log shows wrong colours with no error.
 public enum LUTInputDetection {
+    public enum UnsupportedReason: Equatable, Sendable {
+        case fLog2C
+        case bothFLog2AndSLog3
+        case ambiguousSLog3Gamut
+        case fLog1
+        case otherLog(String)
+        case unknown
+    }
+
     public enum Result: Equatable, Sendable {
         case supported(LUTInput)
-        /// Japanese reason shown to the user.
-        case unsupported(String)
+        case unsupported(UnsupportedReason)
     }
 
     public static func detect(fileName: String, cubeText: String) -> Result {
@@ -26,19 +34,19 @@ public enum LUTInputDetection {
         let sGamut3Cine = has("s\(sep)gamut\(sep)3\(sep)cine")
         let sGamut3 = has("s\(sep)gamut\(sep)3(?!\(sep)cine)(?![0-9])")
 
-        if fLog2C { return .unsupported("F-Log2 C 用の LUT には対応していません") }
-        if fLog2 && sLog3 { return .unsupported("F-Log2 と S-Log3 の両方が書かれていて、どちら用か判定できません") }
+        if fLog2C { return .unsupported(.fLog2C) }
+        if fLog2 && sLog3 { return .unsupported(.bothFLog2AndSLog3) }
         if fLog2 { return .supported(.fLog2) }
         if sLog3 {
             if sGamut3Cine && !sGamut3 { return .supported(.sLog3SGamut3Cine) }
             if sGamut3 && !sGamut3Cine { return .supported(.sLog3SGamut3) }
-            return .unsupported("S-Log3 用ですが、S-Gamut3.Cine か S-Gamut3 かが判定できません")
+            return .unsupported(.ambiguousSLog3Gamut)
         }
-        if fLog1 { return .unsupported("F-Log（初代）用の LUT には対応していません。F-Log2 用を使ってください") }
+        if fLog1 { return .unsupported(.fLog1) }
         for (pattern, name) in otherLogs where has(pattern) {
-            return .unsupported("\(name) 用の LUT には対応していません")
+            return .unsupported(.otherLog(name))
         }
-        return .unsupported("何用の LUT か判定できません。ファイル名か中身に F-Log2 か S-Log3 と書いてある LUT だけ読み込めます")
+        return .unsupported(.unknown)
     }
 
     /// Logs we recognise only to name them in the refusal.

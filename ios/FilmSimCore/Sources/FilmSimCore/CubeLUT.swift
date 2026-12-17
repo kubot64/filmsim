@@ -15,6 +15,7 @@ public struct CubeLUT: Sendable {
         case unsupported1D
         case unsupportedDomain
         case badValue(String)
+        case invalidUTF8
         case tooLarge
     }
 
@@ -41,7 +42,7 @@ public struct CubeLUT: Sendable {
     /// Size-checked before decoding, for files read from outside the app.
     public init(data: Data) throws {
         guard data.count <= Self.maxFileBytes else { throw ParseError.tooLarge }
-        guard let text = String(data: data, encoding: .utf8) else { throw ParseError.badValue("UTF-8 ではない") }
+        guard let text = String(data: data, encoding: .utf8) else { throw ParseError.invalidUTF8 }
         try self.init(text: text)
     }
 
@@ -111,21 +112,6 @@ public struct CubeLUT: Sendable {
         return rgbaData.withUnsafeBytes { buf in
             let p = buf.bindMemory(to: Float.self)
             return (p[i], p[i + 1], p[i + 2])
-        }
-    }
-}
-
-extension CubeLUT.ParseError {
-    /// Japanese reason shown when an import is refused.
-    public var message: String {
-        switch self {
-        case .missingSize: return "3D LUT（.cube）ではありません"
-        case .badSize: return "LUT の大きさが対応範囲（\(CubeLUT.sizeRange.lowerBound)〜\(CubeLUT.sizeRange.upperBound)）の外か、読めません"
-        case .badRowCount(let expected, let got): return "数値の行の数が合いません（\(expected) 行のはずが \(got) 行）"
-        case .unsupported1D: return "1D LUT には対応していません"
-        case .unsupportedDomain: return "入力の範囲（DOMAIN）が 0〜1 以外の LUT には対応していません"
-        case .badValue: return "数値として読めない値か、大きすぎる値が入っています"
-        case .tooLarge: return "ファイルが大きすぎます"
         }
     }
 }

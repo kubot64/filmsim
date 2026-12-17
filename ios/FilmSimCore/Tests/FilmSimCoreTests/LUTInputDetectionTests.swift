@@ -7,11 +7,6 @@ final class LUTInputDetectionTests: XCTestCase {
         LUTInputDetection.detect(fileName: fileName, cubeText: header + "LUT_3D_SIZE 2\n0 0 0\n")
     }
 
-    private func isRefused(_ result: LUTInputDetection.Result) -> Bool {
-        if case .unsupported = result { return true }
-        return false
-    }
-
     func testFujifilmOfficialNames() {
         XCTAssertEqual(detect("FLog2_to_PROVIA_65grid_V.1.00.cube"), .supported(.fLog2))
         XCTAssertEqual(detect("FLog2_to_CLASSIC-CHROME_65grid_V.1.00.cube"), .supported(.fLog2))
@@ -33,13 +28,13 @@ final class LUTInputDetectionTests: XCTestCase {
     }
 
     func testUnclearOrUnsupportedIsRefused() {
-        XCTAssertTrue(isRefused(detect("MyLook_SLog3.cube")))  // gamut unknown
-        XCTAssertTrue(isRefused(detect("SLog3_to_FLog2.cube")))  // both
-        XCTAssertTrue(isRefused(detect("FLog2C_to_ETERNA.cube")))  // F-Log2 C, different gamut
-        XCTAssertTrue(isRefused(detect("F-Log2 C Look.cube")))
-        XCTAssertTrue(isRefused(detect("FLog_to_WDR_BT.709.cube")))  // first F-Log
-        XCTAssertTrue(isRefused(detect("VLog_to_V709.cube")))
-        XCTAssertTrue(isRefused(detect("Portra400.cube")))  // says nothing
+        XCTAssertEqual(detect("MyLook_SLog3.cube"), .unsupported(.ambiguousSLog3Gamut))  // gamut unknown
+        XCTAssertEqual(detect("SLog3_to_FLog2.cube"), .unsupported(.bothFLog2AndSLog3))  // both
+        XCTAssertEqual(detect("FLog2C_to_ETERNA.cube"), .unsupported(.fLog2C))  // F-Log2 C, different gamut
+        XCTAssertEqual(detect("F-Log2 C Look.cube"), .unsupported(.fLog2C))
+        XCTAssertEqual(detect("FLog_to_WDR_BT.709.cube"), .unsupported(.fLog1))  // first F-Log
+        XCTAssertEqual(detect("VLog_to_V709.cube"), .unsupported(.otherLog("V-Log")))
+        XCTAssertEqual(detect("Portra400.cube"), .unsupported(.unknown))  // says nothing
     }
 
     /// Only the header is read: numbers in the table must not be mistaken for anything.

@@ -56,7 +56,7 @@ final class LUTLibrary: ObservableObject {
                     lines.append("\(file)：読み込みませんでした。\(CubeLUT.ParseError.tooLarge.message)"); continue
                 }
                 guard let text = String(data: data, encoding: .utf8) else {
-                    lines.append("\(file)：読み込みませんでした。\(CubeLUT.ParseError.badValue("UTF-8 ではない").message)")
+                    lines.append("\(file)：読み込みませんでした。\(CubeLUT.ParseError.invalidUTF8.message)")
                     continue
                 }
                 let lut: CubeLUT
@@ -69,7 +69,7 @@ final class LUTLibrary: ObservableObject {
                 }
                 switch LUTInputDetection.detect(fileName: file, cubeText: text) {
                 case .unsupported(let reason):
-                    lines.append("\(file)：読み込みませんでした。\(reason)")
+                    lines.append("\(file)：読み込みませんでした。\(reason.message)")
                 case .supported(let input):
                     let name = ImportedLUT.name(forFileName: file)
                     let stored = input == .fLog2 ? text : lut.convertedToFLog2(from: input).cubeText
@@ -131,5 +131,35 @@ final class LUTLibrary: ObservableObject {
             .filter { $0.pathExtension.lowercased() == "cube" }
             .map { $0.deletingPathExtension().lastPathComponent }
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+}
+
+extension CubeLUT.ParseError {
+    /// Japanese reason shown when an import is refused.
+    fileprivate var message: String {
+        switch self {
+        case .missingSize: return "3D LUT（.cube）ではありません"
+        case .badSize: return "LUT の大きさが対応範囲（\(CubeLUT.sizeRange.lowerBound)〜\(CubeLUT.sizeRange.upperBound)）の外か、読めません"
+        case .badRowCount(let expected, let got): return "数値の行の数が合いません（\(expected) 行のはずが \(got) 行）"
+        case .unsupported1D: return "1D LUT には対応していません"
+        case .unsupportedDomain: return "入力の範囲（DOMAIN）が 0〜1 以外の LUT には対応していません"
+        case .badValue: return "数値として読めない値か、大きすぎる値が入っています"
+        case .invalidUTF8: return "UTF-8 のテキストファイルではありません"
+        case .tooLarge: return "ファイルが大きすぎます"
+        }
+    }
+}
+
+extension LUTInputDetection.UnsupportedReason {
+    /// Japanese reason shown when an imported LUT's input log cannot be used.
+    fileprivate var message: String {
+        switch self {
+        case .fLog2C: return "F-Log2 C 用の LUT には対応していません"
+        case .bothFLog2AndSLog3: return "F-Log2 と S-Log3 の両方が書かれていて、どちら用か判定できません"
+        case .ambiguousSLog3Gamut: return "S-Log3 用ですが、S-Gamut3.Cine か S-Gamut3 かが判定できません"
+        case .fLog1: return "F-Log（初代）用の LUT には対応していません。F-Log2 用を使ってください"
+        case .otherLog(let name): return "\(name) 用の LUT には対応していません"
+        case .unknown: return "何用の LUT か判定できません。ファイル名か中身に F-Log2 か S-Log3 と書いてある LUT だけ読み込めます"
+        }
     }
 }

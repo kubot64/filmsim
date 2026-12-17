@@ -64,7 +64,9 @@ final class CubeLUTTests: XCTestCase {
 
     func testRejectsHugeOrNonTextFiles() {
         XCTAssertEqual(try? CubeLUT(data: Data(count: CubeLUT.maxFileBytes + 1)).size, nil)
-        XCTAssertThrowsError(try CubeLUT(data: Data([0xFF, 0xFE, 0x00, 0xD8])))
+        XCTAssertThrowsError(try CubeLUT(data: Data([0xFF, 0xFE, 0x00, 0xD8]))) { error in
+            XCTAssertEqual(error as? CubeLUT.ParseError, .invalidUTF8)
+        }
         let tooLong = String(repeating: "#", count: CubeLUT.maxFileBytes + 1)
         XCTAssertEqual(error(tooLong), .tooLarge)
     }

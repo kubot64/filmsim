@@ -74,7 +74,11 @@ struct ReviewView: View {
                 }
         )
         .task { await load() }
-        .sheet(item: $sharing) { ActivityView(items: [$0.url]) }
+        .sheet(item: $sharing) { item in
+            ActivityView(items: [item.url]) {
+                try? FileManager.default.removeItem(at: item.url)
+            }
+        }
         .fullScreenCover(item: $developing) { DevelopView(rawData: $0.data, source: $0.source) }
         // A re-develop saved from the develop screen joins the log; show it first.
         .onChange(of: shots.log.shots.count) { old, new in
@@ -307,9 +311,12 @@ private struct ShotPage: View {
 
 private struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
+    var onComplete: () -> Void = {}
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in onComplete() }
+        return controller
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

@@ -24,9 +24,10 @@ public enum PreviewColor {
         return double3x3(columns: (column(0), column(1), column(2)))
     }
 
+    private static let defaultVectors = ColorMatrixVectors.contributions(saturationMatrix(saturation), gains: [1, 1, 1])
+
     /// `frame` (linear P3, the working space) with `saturation` applied.
     public static func apply(to frame: CIImage) -> CIImage {
-        let vectors = ColorMatrixVectors.contributions(saturationMatrix(saturation), gains: [1, 1, 1])
-        return frame.applyingFilter("CIColorMatrix", parameters: vectors.ciColorMatrixParameters)
+        frame.applyingFilter("CIColorMatrix", parameters: defaultVectors.ciColorMatrixParameters)
     }
 }

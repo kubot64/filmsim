@@ -56,7 +56,8 @@ public enum LUTInputDetection {
     /// TITLE and comment lines before the table. The table itself is only numbers.
     static func headerLines(of cubeText: String) -> [String] {
         var lines: [String] = []
-        for raw in cubeText.split(whereSeparator: \.isNewline).prefix(200) {
+        let body = cubeText.hasPrefix("\u{FEFF}") ? cubeText.dropFirst() : cubeText[...]
+        for raw in body.split(whereSeparator: \.isNewline).prefix(200) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             // Long lines are cut: a name never needs more, and a huge line would slow every pattern.
             if line.hasPrefix("#") || line.uppercased().hasPrefix("TITLE") { lines.append(String(line.prefix(500))) }

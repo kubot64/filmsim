@@ -51,7 +51,8 @@ public struct CubeLUT: Sendable {
         var title = ""
         var size: Int?
         var floats: [Float] = []
-        for raw in text.split(whereSeparator: \.isNewline) {
+        let body = text.hasPrefix("\u{FEFF}") ? text.dropFirst() : text[...]
+        for raw in body.split(whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
             let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })

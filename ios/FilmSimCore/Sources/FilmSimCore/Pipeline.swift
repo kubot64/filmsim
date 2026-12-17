@@ -44,6 +44,8 @@ public struct Pipeline {
         self.importedLUTs = importedLUTs
     }
 
+    private static let p3ToFGamut = RGBSpace.conversion(from: .displayP3, to: .fGamut)
+
     /// Linear multipliers applied before the gamut matrix: the WB shift, the recipe's brightness
     /// and the capture-time `exposureCompensation` (EV). Same as the gains in `render` in
     /// research/filmsim/pipeline.py.
@@ -61,8 +63,7 @@ public struct Pipeline {
         let lut = look.lut
 
         let gains = Self.inputGains(recipe: recipe, exposureCompensation: exposureCompensation)
-        let m = RGBSpace.conversion(from: .displayP3, to: .fGamut)
-        let c = ColorMatrixVectors.contributions(m, gains: gains)
+        let c = ColorMatrixVectors.contributions(Self.p3ToFGamut, gains: gains)
         let matrixed = linear.applyingFilter("CIColorMatrix", parameters: c.ciColorMatrixParameters)
 
         guard let logImage = kernels.flog2.apply(extent: matrixed.extent, arguments: [matrixed]) else {

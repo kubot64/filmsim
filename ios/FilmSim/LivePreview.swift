@@ -59,11 +59,7 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             self.recipe = recipe
             return frame != nil
         }
-        if hasFrame {
-            DispatchQueue.main.async { [weak self] in
-                self?.view?.draw()
-            }
-        }
+        scheduleRedrawIfReady(hasFrame)
     }
 
     func setExposureCompensation(_ ev: Double) {
@@ -71,15 +67,22 @@ final class PreviewRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDeleg
             exposureCompensation = ev
             return frame != nil
         }
-        if hasFrame {
-            DispatchQueue.main.async { [weak self] in
-                self?.view?.draw()
-            }
-        }
+        scheduleRedrawIfReady(hasFrame)
     }
 
     func setFocalLength(_ focalLength: FocalLength) {
-        lock.withLock { self.focalLength = focalLength }
+        let hasFrame = lock.withLock {
+            self.focalLength = focalLength
+            return frame != nil
+        }
+        scheduleRedrawIfReady(hasFrame)
+    }
+
+    private func scheduleRedrawIfReady(_ hasFrame: Bool) {
+        guard hasFrame else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.view?.draw()
+        }
     }
 
     func captureOutput(

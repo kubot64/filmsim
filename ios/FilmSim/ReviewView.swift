@@ -261,6 +261,7 @@ private struct ShotPage: View {
     let shot: ShotRecord
     /// Shows the DNG as Photos renders it, without this app's look.
     let raw: Bool
+    @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
 
     var body: some View {
@@ -290,20 +291,88 @@ private struct ShotPage: View {
         guard let id = raw ? shot.dngAssetID : shot.heicAssetID,
             let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
         else { return nil }
-        let scale = UIScreen.main.scale
         let options = PHImageRequestOptions()
         options.isNetworkAccessAllowed = true
         options.deliveryMode = .highQualityFormat
-        return await withCheckedContinuation { continuation in
-            PHImageManager.default().requestImage(
-                for: asset,
-                targetSize: CGSize(width: size.width * scale, height: size.height * scale),
-                contentMode: .aspectFit,
-                options: options
-            ) { image, _ in
-                continuation.resume(returning: image)
+        let box = ImageRequestBox()
+        let targetSize = CGSize(width: size.width * displayScale, height: size.height * displayScale)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                box.start(continuation) {
+                    PHImageManager.default().requestImage(
+                        for: asset,
+                        targetSize: targetSize,
+                        contentMode: .aspectFit,
+                        options: options
+                    ) { image, _ in
+                        box.complete(image)
+                    }
+                }
             }
+        } onCancel: {
+            box.cancel()
         }
+    }
+}
+
+/// Ensures `PHImageManager.requestImage` resumes its continuation at most once and cancels on task cancellation.
+private final class ImageRequestBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var requestID: PHImageRequestID = PHInvalidImageRequestID
+    private var continuation: CheckedContinuation<UIImage?, Never>?
+    private var isCancelled = false
+    private var isFinished = false
+
+    func start(_ continuation: CheckedContinuation<UIImage?, Never>, request: () -> PHImageRequestID) {
+        let shouldCancelBeforeStart = lock.withLock {
+            if isCancelled {
+                isFinished = true
+                return true
+            }
+            self.continuation = continuation
+            return false
+        }
+        if shouldCancelBeforeStart {
+            continuation.resume(returning: nil)
+            return
+        }
+        let id = request()
+        let idToCancel = lock.withLock { () -> PHImageRequestID in
+            if isCancelled { return id }
+            requestID = id
+            return PHInvalidImageRequestID
+        }
+        if idToCancel != PHInvalidImageRequestID {
+            PHImageManager.default().cancelImageRequest(idToCancel)
+        }
+    }
+
+    func complete(_ image: UIImage?) {
+        let cont = lock.withLock { () -> CheckedContinuation<UIImage?, Never>? in
+            guard !isFinished else { return nil }
+            isFinished = true
+            defer { continuation = nil }
+            return continuation
+        }
+        cont?.resume(returning: image)
+    }
+
+    func cancel() {
+        let (id, cont) = lock.withLock { () -> (PHImageRequestID, CheckedContinuation<UIImage?, Never>?) in
+            isCancelled = true
+            let id = requestID
+            requestID = PHInvalidImageRequestID
+            if !isFinished, let cont = continuation {
+                isFinished = true
+                continuation = nil
+                return (id, cont)
+            }
+            return (id, nil)
+        }
+        if id != PHInvalidImageRequestID {
+            PHImageManager.default().cancelImageRequest(id)
+        }
+        cont?.resume(returning: nil)
     }
 }
 

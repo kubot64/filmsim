@@ -78,7 +78,6 @@ final class LUTLibrary: ObservableObject {
         return report
     }
 
-    /// The label shown in the pickers and the list.
     func displayName(for name: String) -> String {
         displayNames.displayName(for: name)
     }

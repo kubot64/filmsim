@@ -96,6 +96,7 @@ def crop_to_focal(img: np.ndarray, millimeters: float) -> np.ndarray:
 
     Works on the long side, so an upright portrait image crops like the sensor-native one.
     The long side keeps 24/mm of itself (all of it at 24mm or wider), shrunk to fit.
+    A square image crops like a landscape one.
     """
     h, w = img.shape[:2]
     long_side, short_side = max(h, w), min(h, w)
@@ -104,7 +105,7 @@ def crop_to_focal(img: np.ndarray, millimeters: float) -> np.ndarray:
     if keep_short > short_side:
         keep_short = short_side
         keep_long = min(long_side, keep_short * 3 / 2)
-    rows, cols = (keep_long, keep_short) if h >= w else (keep_short, keep_long)
+    rows, cols = (keep_long, keep_short) if h > w else (keep_short, keep_long)
     top, left = round((h - rows) / 2), round((w - cols) / 2)
     return img[top : top + round(rows), left : left + round(cols)]
 
@@ -141,7 +142,6 @@ def color_gaps(
     return ColorGap(rg, bg, sat)
 
 
-# The photo is brought to the preview's brightness by at most this many stops either way.
 MATCH_LIMIT_STOPS = 4.0
 # Grid for the brightness match (short side x long side): block means first, so noise and the
 # small shift between the frame and the photo do not move the median.

@@ -17,9 +17,9 @@ public enum RawDeveloper {
 
     /// Returns a linear CIImage in the filter's working space (Display P3 linear on iOS).
     ///
-    /// The focal-length crop runs on the sensor-native buffer. `CIRAWFilter` otherwise
-    /// applies the shot orientation first, and a portrait frame would crop the
-    /// short side (about 47mm instead of 35mm).
+    /// The focal-length crop runs on the buffer as the DNG stores it, then the shot orientation is
+    /// applied. The back camera stores the sensor's landscape buffer with an orientation; the front
+    /// camera's DNG is already upright, a portrait buffer for a portrait shot (#45).
     public static func developLinear(rawData: Data, options: Options = Options()) -> CIImage? {
         guard let filter = CIRAWFilter(imageData: rawData, identifierHint: nil) else { return nil }
         let shot = filter.orientation

@@ -16,7 +16,6 @@ struct SettingsView: View {
     @ObservedObject private var library = LUTLibrary.shared
     @State private var isImporting = false
     @State private var importMessage: String?
-    /// The import being renamed, and the text field's contents.
     @State private var renaming: String?
     @State private var newName = ""
     @State private var rawSupport: [CameraRawSupport]?
@@ -85,7 +84,6 @@ struct SettingsView: View {
         .onAppear { captureUsage = AppPreferences.captureArchive.usage() }
     }
 
-    /// Development check: which cameras give Bayer RAW / ProRAW (`CameraSurvey`).
     private var rawSupportSection: some View {
         Section {
             Button(isSurveying ? "調べています…" : "調べる") {

@@ -55,7 +55,6 @@ final class FocusSettlingTests: XCTestCase {
         XCTAssertFalse(s.lensStopped())
     }
 
-    /// Going out and back to the same place is still a refocus.
     func testThereAndBackCounts() {
         var s = FocusSettling()
         _ = s.lensMoved(to: 0.3)

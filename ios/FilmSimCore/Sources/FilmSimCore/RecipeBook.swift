@@ -62,10 +62,8 @@ public struct RecipeBook: Codable, Equatable, Sendable {
         (try? JSONEncoder().encode(self)) ?? Data()
     }
 
-    /// The recipes the strip shows.
     public var visible: [SavedRecipe] { recipes.filter { !$0.isHidden } }
 
-    /// Recipes hidden from the camera's strip.
     public var hidden: [SavedRecipe] { recipes.filter(\.isHidden) }
 
     /// The recipe in use. Falls back to the first visible one if the selection went missing.

@@ -8,6 +8,7 @@ import SwiftUI
 @MainActor
 final class CameraController: NSObject, ObservableObject {
     let session = AVCaptureSession()
+    private let sessionQueue = DispatchQueue(label: "CameraController.session")
     private let output = AVCapturePhotoOutput()
     /// Frames for the live preview with the film simulation (#50).
     private let videoOutput = AVCaptureVideoDataOutput()
@@ -21,6 +22,7 @@ final class CameraController: NSObject, ObservableObject {
     private var holdingObservation: NSKeyValueObservation?
     private var lensObservation: NSKeyValueObservation?
     private var focusSettling = FocusSettling()
+    private var sessionLifecycle = SessionLifecycle()
     /// Waits `FocusSettling.settleDelay` after the latest bigger lens step; a newer one cancels it.
     private var settleWait: Task<Void, Never>?
     /// Degrees the controls turn so they read upright however the phone is held (#43).
@@ -84,57 +86,120 @@ final class CameraController: NSObject, ObservableObject {
         var previewMedian: Task<Double?, Never>?
     }
 
-    func start() async {
+    private struct SessionSetupBox: @unchecked Sendable {
+        let session: AVCaptureSession
+        let device: AVCaptureDevice
+        let output: AVCapturePhotoOutput
+        let videoOutput: AVCaptureVideoDataOutput
+        let previewRenderer: PreviewRenderer?
+        let addPreviewOutput: Bool
+    }
+
+    func start(isAppActive: Bool = true) async {
         applyStoredExposureBias()
         #if targetEnvironment(simulator)
             await runSimulatedFeed()
         #else
-            await startCamera()
+            await startCamera(isAppActive: isAppActive)
         #endif
     }
 
-    private func startCamera() async {
+    func stop() {
+        apply(sessionLifecycle.viewDisappeared())
+    }
+
+    func setSceneActive(_ isActive: Bool) {
+        let action = sessionLifecycle.scenePhaseChanged(isActive: isActive)
+        if action == .startSession { applyStoredSettings() }
+        apply(action)
+    }
+
+    private func apply(_ action: SessionLifecycle.Action) {
+        switch action {
+        case .none:
+            break
+        case .startSession:
+            sessionQueue.async { [session] in
+                if !session.isRunning { session.startRunning() }
+            }
+        case .stopSession:
+            settleWait?.cancel()
+            settleWait = nil
+            sessionQueue.async { [session] in
+                if session.isRunning { session.stopRunning() }
+            }
+        }
+    }
+
+    private func startCamera(isAppActive: Bool) async {
+        let initialAction = sessionLifecycle.viewAppeared(isAppActive: isAppActive)
+        // `.task` runs again each time the Camera tab reappears; configure the session only once.
+        if device != nil {
+            if initialAction == .startSession { applyStoredSettings() }
+            apply(initialAction)
+            return
+        }
         guard await AVCaptureDevice.requestAccess(for: .video) else {
             fail("カメラの許可がありません"); return
         }
-        // `.task` runs again each time the Camera tab reappears; configure the session only once.
-        guard device == nil else {
-            applyStoredSettings()
-            Task.detached { [session] in if !session.isRunning { session.startRunning() } }
+        if device != nil {
+            if sessionLifecycle.shouldRun {
+                applyStoredSettings()
+                apply(.startSession)
+            }
             return
         }
         guard let back = Self.wideCamera(.back) else {
             fail("広角カメラがありません"); return
         }
-        hasFrontCamera = Self.wideCamera(.front) != nil
-        let holding = AVCaptureDevice.RotationCoordinator(device: back, previewLayer: nil)
-        holdingCoordinator = holding
-        holdingObservation = holding.observe(
-            \.videoRotationAngleForHorizonLevelCapture, options: [.initial, .new]
-        ) { [weak self] c, _ in
-            let rotation = HoldingOrientation.controlRotation(
-                captureAngle: Double(c.videoRotationAngleForHorizonLevelCapture))
-            DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { self?.controlRotation = rotation }
+        if holdingCoordinator == nil {
+            hasFrontCamera = Self.wideCamera(.front) != nil
+            let holding = AVCaptureDevice.RotationCoordinator(device: back, previewLayer: nil)
+            holdingCoordinator = holding
+            holdingObservation = holding.observe(
+                \.videoRotationAngleForHorizonLevelCapture, options: [.initial, .new]
+            ) { [weak self] c, _ in
+                let rotation = HoldingOrientation.controlRotation(
+                    captureAngle: Double(c.videoRotationAngleForHorizonLevelCapture))
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated { self?.controlRotation = rotation }
+                }
             }
         }
-        guard use(back) else { return }
-        addPreviewOutput()
-        keepUnmirrored()
-        Task.detached { [session] in session.startRunning() }
+        guard sessionLifecycle.beginConfiguring() else { return }
+        _ = await applyCameraConfiguration(back, addPreviewOutput: true)
     }
 
     private static func wideCamera(_ position: AVCaptureDevice.Position) -> AVCaptureDevice? {
         AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position)
     }
 
-    /// Makes `device` the session's camera and sets everything that follows the camera: the
-    /// sensor's aspect, the shot's orientation, the lens watch, the focal length, focus and exposure.
-    /// On failure the session keeps the camera it had (`PhotoSessionBuilder`).
-    private func use(_ device: AVCaptureDevice) -> Bool {
-        switch PhotoSessionBuilder.configurePhotoSession(session, device: device, output: output) {
+    /// Makes `device` the session's camera on `sessionQueue` and sets everything that follows the
+    /// camera: the sensor's aspect, the shot's orientation, the lens watch, the focal length, focus
+    /// and exposure. On failure the session keeps the camera it had (`PhotoSessionBuilder`).
+    /// Callers must have already claimed the configuration slot via `sessionLifecycle.beginConfiguring()`.
+    private func applyCameraConfiguration(_ device: AVCaptureDevice, addPreviewOutput: Bool) async -> Bool {
+        let box = SessionSetupBox(
+            session: session, device: device, output: output, videoOutput: videoOutput,
+            previewRenderer: previewRenderer, addPreviewOutput: addPreviewOutput)
+        let outcome = await withCheckedContinuation { continuation in
+            sessionQueue.async {
+                let result = PhotoSessionBuilder.configurePhotoSession(
+                    box.session, device: box.device, output: box.output)
+                if case .success = result {
+                    if box.addPreviewOutput {
+                        Self.addPreviewOutput(
+                            to: box.session, videoOutput: box.videoOutput, previewRenderer: box.previewRenderer)
+                    }
+                    Self.keepUnmirrored(output: box.output, videoOutput: box.videoOutput)
+                }
+                continuation.resume(returning: result)
+            }
+        }
+        switch outcome {
         case .failure(let message):
             fail(message)
+            apply(sessionLifecycle.finishConfiguring(succeeded: false))
             return false
         case .success(let info):
             self.device = device
@@ -151,31 +216,38 @@ final class CameraController: NSObject, ObservableObject {
                     MainActor.assumeIsolated { self?.lensMoved(to: position) }
                 }
             }
-            keepUnmirrored()
+            focusViewPoint = CGPoint(x: 0.5, y: 0.5)
+            isAEAFLocked = false
             setFocalLength(FocalLength.stored())
             exposeAtZeroBias(device)
             reportBayerStatus(maxPhotoSize: info.maxPhotoSize, dimensionList: info.dimensionList)
+            apply(sessionLifecycle.finishConfiguring(succeeded: true))
             return true
         }
     }
 
-    /// Switches between the back and the front camera (#45). Focus and exposure go back to the
-    /// centre, unlocked. Ignored while a shot is still being taken: it needs the camera it started on.
+    /// Switches between the back and the front camera (#45) on `sessionQueue`. Focus and exposure
+    /// go back to the centre, unlocked. Ignored while a shot is still being taken or a session
+    /// configuration is already running.
     func switchCamera() {
-        guard device != nil, inflight.isEmpty else { return }
+        guard device != nil, sessionLifecycle.canBeginConfiguring else { return }
         let target: AVCaptureDevice.Position = cameraPosition == .back ? .front : .back
         guard let next = Self.wideCamera(target) else {
             fail(target == .front ? "前面カメラがありません" : "広角カメラがありません"); return
         }
-        focusViewPoint = CGPoint(x: 0.5, y: 0.5)
-        isAEAFLocked = false
-        _ = use(next)
+        guard sessionLifecycle.beginConfiguring() else { return }
+        Task { [weak self] in
+            _ = await self?.applyCameraConfiguration(next, addPreviewOutput: false)
+        }
     }
 
     /// The front camera's photo and frames are not mirrored, so the saved photo reads like the scene
     /// (#45; checked on an iPhone 18 Pro Max). The preview flips them itself (`PreviewRenderer`).
     /// Connections are made anew when the camera changes.
-    private func keepUnmirrored() {
+    nonisolated private static func keepUnmirrored(
+        output: AVCapturePhotoOutput,
+        videoOutput: AVCaptureVideoDataOutput
+    ) {
         for connection in [output.connection(with: .video), videoOutput.connection(with: .video)].compactMap({ $0 })
         where connection.isVideoMirroringSupported {
             connection.automaticallyAdjustsVideoMirroring = false
@@ -214,7 +286,11 @@ final class CameraController: NSObject, ObservableObject {
     }
 
     /// Frames stay in the sensor-native orientation; `PreviewRenderer` crops and turns them.
-    private func addPreviewOutput() {
+    nonisolated private static func addPreviewOutput(
+        to session: AVCaptureSession,
+        videoOutput: AVCaptureVideoDataOutput,
+        previewRenderer: PreviewRenderer?
+    ) {
         guard let previewRenderer else { return }
         videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         videoOutput.alwaysDiscardsLateVideoFrames = true
@@ -349,9 +425,11 @@ final class CameraController: NSObject, ObservableObject {
     }
 
     func capture(recipe: SavedRecipe) {
+        guard !sessionLifecycle.isConfiguring else { return }
         guard let rawType = output.bayerRAWFormats.first else {
             fail("Bayer RAW のピクセルフォーマットがありません"); return
         }
+        guard sessionLifecycle.beginCapture() else { return }
         let settings = AVCapturePhotoSettings(
             rawPixelFormatType: rawType, processedFormat: [AVVideoCodecKey: AVVideoCodecType.hevc])
         settings.maxPhotoDimensions = output.maxPhotoDimensions
@@ -424,6 +502,7 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, let pending = self.inflight.removeValue(forKey: id) else { return }
+                self.sessionLifecycle.endCapture()
                 let raw: Data
                 let processed: Data?
                 let processedError: (any Error)?

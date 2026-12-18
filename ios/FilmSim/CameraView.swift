@@ -12,6 +12,7 @@ import SwiftUI
 /// The accessibility identifiers (`shutter`, `exposureButton`, `exposureDial`, `thumbnail`, `switchCamera`) are
 /// how FilmSimUITests finds the controls; the labels change with the value and are for VoiceOver.
 struct CameraView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var camera = CameraController()
     @ObservedObject private var recipes = RecipeStore.shared
     @ObservedObject private var shots = ShotStore.shared
@@ -70,7 +71,15 @@ struct CameraView: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: showsRecipeEditor) { _, isPresented in isPresented }
         .sheet(isPresented: $showsSettings, onDismiss: camera.applyStoredSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showsReview) { ReviewView() }
-        .task { await camera.start() }
+        .task { await camera.start(isAppActive: scenePhase != .background) }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background: camera.setSceneActive(false)
+            case .active: camera.setSceneActive(true)
+            default: break
+            }
+        }
+        .onDisappear { camera.stop() }
         .task(id: currentRecipe) { await camera.updatePreviewLook(currentRecipe) }
         .task(id: "\(exposureTouches) \(dialMoving)") {
             guard adjustingExposure, !dialMoving else { return }

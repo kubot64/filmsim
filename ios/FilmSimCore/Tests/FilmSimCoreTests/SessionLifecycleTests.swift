@@ -92,6 +92,26 @@ final class SessionLifecycleTests: XCTestCase {
         XCTAssertFalse(lifecycle.beginConfiguring())
     }
 
+    /// Regression: returning from `.inactive` (e.g. Control Center) sends `.active` while
+    /// `isAppActive` is already true, and must not trigger a restart or reapply settings.
+    /// A normal `.background` -> `.active` transition still stops and restarts the session.
+    func testRedundantActiveDoesNotRestartWhileBackgroundToActiveDoes() {
+        var lifecycle = SessionLifecycle()
+        XCTAssertEqual(lifecycle.viewAppeared(isAppActive: true), .none)
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: true), .startSession)
+
+        // Already active: returning from `.inactive` must be a no-op.
+        XCTAssertEqual(lifecycle.scenePhaseChanged(isActive: true), .none)
+        XCTAssertTrue(lifecycle.shouldRun)
+
+        // Normal background -> active still stops and restarts.
+        XCTAssertEqual(lifecycle.scenePhaseChanged(isActive: false), .stopSession)
+        XCTAssertFalse(lifecycle.shouldRun)
+        XCTAssertEqual(lifecycle.scenePhaseChanged(isActive: true), .startSession)
+        XCTAssertTrue(lifecycle.shouldRun)
+    }
+
     /// Regression: accepting a camera switch synchronously claims `isConfiguring`, so a shutter
     /// press right after the switch is accepted is rejected until the switch finishes.
     func testCaptureRejectedImmediatelyAfterSwitchAccepted() {

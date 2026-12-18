@@ -47,7 +47,10 @@ public struct SessionLifecycle: Sendable, Equatable {
     }
 
     /// `scenePhase` moved to `.active` (`true`) or `.background` (`false`).
+    /// Redundant transitions (for example `.active` -> `.inactive` -> `.active` without entering
+    /// `.background`) return `.none` so settings and focus/exposure are not reapplied while active.
     public mutating func scenePhaseChanged(isActive: Bool) -> Action {
+        guard isAppActive != isActive else { return .none }
         isAppActive = isActive
         if !isActive {
             return (isConfigured || isConfiguring) ? .stopSession : .none

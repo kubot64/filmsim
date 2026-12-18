@@ -261,27 +261,17 @@ final class CameraController: NSObject, ObservableObject {
         focusAndExpose(atView: focusViewPoint, lock: isAEAFLocked)
     }
 
-    /// Moves the exposure compensation by `steps` thirds of a stop. The preview shows the change live.
-    func stepExposureBias(by steps: Int) {
-        setExposureBias(exposureBias, steps: steps)
-    }
-
-    /// Sets the compensation to `ev` (snapped to thirds), from the dial.
+    /// Sets the compensation to `ev` (snapped to thirds), stores it and hands it to the preview.
+    /// The camera's own exposure stays at ±0 (`exposeAtZeroBias`).
     func setExposureBias(to ev: Float) {
-        setExposureBias(ev, steps: 0)
-    }
-
-    private func applyStoredExposureBias() {
-        setExposureBias(ExposureCompensation.stored(), steps: 0)
-    }
-
-    /// Snaps `ev + steps` thirds to the grid, stores it and hands it to the preview. The camera's
-    /// own exposure stays at ±0 (`exposeAtZeroBias`).
-    private func setExposureBias(_ ev: Float, steps: Int) {
-        let target = ExposureCompensation.stepped(ev, by: steps)
+        let target = ExposureCompensation.stepped(ev, by: 0)
         exposureBias = target
         ExposureCompensation.store(target)
         previewRenderer?.setExposureCompensation(Double(target))
+    }
+
+    private func applyStoredExposureBias() {
+        setExposureBias(to: ExposureCompensation.stored())
     }
 
     /// The camera's auto exposure targets ±0 whatever the dial says (#65). Builds before #65 set

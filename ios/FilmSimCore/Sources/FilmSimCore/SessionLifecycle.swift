@@ -14,12 +14,18 @@ public struct SessionLifecycle: Sendable, Equatable {
     public private(set) var isAppActive = true
     public private(set) var isConfigured = false
     public private(set) var isConfiguring = false
+    public private(set) var inflightCaptures = 0
 
     public init() {}
 
     /// True when the session has been configured and both the camera screen and the app are active.
     public var shouldRun: Bool {
         isConfigured && isViewVisible && isAppActive
+    }
+
+    /// True when no configuration is in flight and no capture is waiting for delegate completion.
+    public var canBeginConfiguring: Bool {
+        !isConfiguring && inflightCaptures == 0
     }
 
     /// The camera view appeared (`.task`). Restarts an already-configured session when active,
@@ -51,11 +57,24 @@ public struct SessionLifecycle: Sendable, Equatable {
     }
 
     /// Marks the start of an asynchronous configuration or camera switch on `sessionQueue`.
-    /// Returns false when another configuration is already in flight.
+    /// Returns false when another configuration or an in-flight capture is running.
     public mutating func beginConfiguring() -> Bool {
-        guard !isConfiguring else { return false }
+        guard canBeginConfiguring else { return false }
         isConfiguring = true
         return true
+    }
+
+    /// Marks the start of a photo capture. Returns false while a configuration or camera switch is
+    /// in flight, so a shutter press cannot overlap an input change.
+    public mutating func beginCapture() -> Bool {
+        guard !isConfiguring else { return false }
+        inflightCaptures += 1
+        return true
+    }
+
+    /// Marks the completion of an in-flight photo capture (`didFinishCaptureFor`).
+    public mutating func endCapture() {
+        inflightCaptures = max(0, inflightCaptures - 1)
     }
 
     /// Marks completion of an asynchronous configuration or camera switch.

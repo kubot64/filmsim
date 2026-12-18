@@ -166,7 +166,8 @@ final class CameraController: NSObject, ObservableObject {
                 }
             }
         }
-        _ = await use(back, addPreviewOutput: true)
+        guard sessionLifecycle.beginConfiguring() else { return }
+        _ = await applyCameraConfiguration(back, addPreviewOutput: true)
     }
 
     private static func wideCamera(_ position: AVCaptureDevice.Position) -> AVCaptureDevice? {
@@ -176,8 +177,8 @@ final class CameraController: NSObject, ObservableObject {
     /// Makes `device` the session's camera on `sessionQueue` and sets everything that follows the
     /// camera: the sensor's aspect, the shot's orientation, the lens watch, the focal length, focus
     /// and exposure. On failure the session keeps the camera it had (`PhotoSessionBuilder`).
-    private func use(_ device: AVCaptureDevice, addPreviewOutput: Bool) async -> Bool {
-        guard sessionLifecycle.beginConfiguring() else { return false }
+    /// Callers must have already claimed the configuration slot via `sessionLifecycle.beginConfiguring()`.
+    private func applyCameraConfiguration(_ device: AVCaptureDevice, addPreviewOutput: Bool) async -> Bool {
         let box = SessionSetupBox(
             session: session, device: device, output: output, videoOutput: videoOutput,
             previewRenderer: previewRenderer, addPreviewOutput: addPreviewOutput)
@@ -227,15 +228,16 @@ final class CameraController: NSObject, ObservableObject {
     /// go back to the centre, unlocked. Ignored while a shot is still being taken or a session
     /// configuration is already running.
     func switchCamera() {
-        guard device != nil, inflight.isEmpty, !sessionLifecycle.isConfiguring else { return }
+        guard device != nil, sessionLifecycle.canBeginConfiguring else { return }
         let target: AVCaptureDevice.Position = cameraPosition == .back ? .front : .back
         guard let next = Self.wideCamera(target) else {
             fail(target == .front ? "前面カメラがありません" : "広角カメラがありません"); return
         }
+        guard sessionLifecycle.beginConfiguring() else { return }
         focusViewPoint = CGPoint(x: 0.5, y: 0.5)
         isAEAFLocked = false
         Task { [weak self] in
-            _ = await self?.use(next, addPreviewOutput: false)
+            _ = await self?.applyCameraConfiguration(next, addPreviewOutput: false)
         }
     }
 
@@ -427,6 +429,7 @@ final class CameraController: NSObject, ObservableObject {
         guard let rawType = output.bayerRAWFormats.first else {
             fail("Bayer RAW のピクセルフォーマットがありません"); return
         }
+        guard sessionLifecycle.beginCapture() else { return }
         let settings = AVCapturePhotoSettings(
             rawPixelFormatType: rawType, processedFormat: [AVVideoCodecKey: AVVideoCodecType.hevc])
         settings.maxPhotoDimensions = output.maxPhotoDimensions
@@ -499,6 +502,7 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, let pending = self.inflight.removeValue(forKey: id) else { return }
+                self.sessionLifecycle.endCapture()
                 let raw: Data
                 let processed: Data?
                 let processedError: (any Error)?

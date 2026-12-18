@@ -92,8 +92,49 @@ final class SessionLifecycleTests: XCTestCase {
         XCTAssertFalse(lifecycle.beginConfiguring())
     }
 
-    /// INV-SESSION-1: after any random sequence of lifecycle events and serial-queue actions,
-    /// whenever configuration is idle the simulated session's running state equals `shouldRun`.
+    /// Regression: accepting a camera switch synchronously claims `isConfiguring`, so a shutter
+    /// press right after the switch is accepted is rejected until the switch finishes.
+    func testCaptureRejectedImmediatelyAfterSwitchAccepted() {
+        var lifecycle = SessionLifecycle()
+        _ = lifecycle.viewAppeared(isAppActive: true)
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: true), .startSession)
+
+        // Switch accepted synchronously before its async work runs.
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertFalse(lifecycle.beginCapture())
+        XCTAssertEqual(lifecycle.inflightCaptures, 0)
+
+        // Capture is accepted again once the switch finishes.
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: true), .startSession)
+        XCTAssertTrue(lifecycle.beginCapture())
+        XCTAssertEqual(lifecycle.inflightCaptures, 1)
+    }
+
+    /// Regression: once a capture starts, a camera switch is rejected until all in-flight
+    /// captures finish.
+    func testSwitchRejectedImmediatelyAfterCaptureStarts() {
+        var lifecycle = SessionLifecycle()
+        _ = lifecycle.viewAppeared(isAppActive: true)
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: true), .startSession)
+
+        XCTAssertTrue(lifecycle.beginCapture())
+        XCTAssertTrue(lifecycle.beginCapture())
+        XCTAssertFalse(lifecycle.canBeginConfiguring)
+        XCTAssertFalse(lifecycle.beginConfiguring())
+
+        lifecycle.endCapture()
+        XCTAssertFalse(lifecycle.beginConfiguring())
+
+        lifecycle.endCapture()
+        XCTAssertTrue(lifecycle.canBeginConfiguring)
+        XCTAssertTrue(lifecycle.beginConfiguring())
+    }
+
+    /// INV-SESSION-1: after any random sequence of lifecycle, configuration, and capture events,
+    /// configuration and in-flight captures never overlap, and whenever configuration is idle the
+    /// simulated session's running state equals `shouldRun`.
     func testInvariantRunningStateMatchesShouldRunAcrossRandomSequences() {
         var rng = SplitMix64(seed: 151)
         var lifecycle = SessionLifecycle()
@@ -109,7 +150,7 @@ final class SessionLifecycleTests: XCTestCase {
         }
 
         for step in 0..<2_000 {
-            let op = Int.random(in: 0..<6, using: &rng)
+            let op = Int.random(in: 0..<8, using: &rng)
             switch op {
             case 0:
                 let active = Bool.random(using: &rng)
@@ -131,6 +172,14 @@ final class SessionLifecycleTests: XCTestCase {
                     history.append("finishConfig(\(ok))")
                     apply(lifecycle.finishConfiguring(succeeded: ok))
                 }
+            case 5:
+                history.append("beginCapture")
+                _ = lifecycle.beginCapture()
+            case 6:
+                if lifecycle.inflightCaptures > 0 {
+                    history.append("endCapture")
+                    lifecycle.endCapture()
+                }
             default:
                 if lifecycle.isConfiguring {
                     history.append("finishConfig(true)")
@@ -139,6 +188,9 @@ final class SessionLifecycleTests: XCTestCase {
             }
             if history.count > 12 { history.removeFirst() }
 
+            XCTAssertFalse(
+                lifecycle.isConfiguring && lifecycle.inflightCaptures > 0,
+                "step=\(step) recent=\(history) state=\(lifecycle)")
             if !lifecycle.isConfiguring {
                 XCTAssertEqual(
                     isRunning, lifecycle.shouldRun,

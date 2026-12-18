@@ -25,7 +25,13 @@ def colorchecker_linear() -> np.ndarray:
     d65 = colour.SDS_ILLUMINANTS["D65"].copy().align(shape)
     sds = colour.SDS_COLOURCHECKERS["ColorChecker N Ohta"].values()
     xyz = np.array(
-        [colour.sd_to_XYZ(sd.copy().align(shape), cmfs=cmfs, illuminant=d65) / 100 for sd in sds]
+        [
+            colour.sd_to_XYZ(
+                sd.copy().align(shape), cmfs=cmfs, illuminant=d65, method="Integration"
+            )
+            / 100
+            for sd in sds
+        ]
     )
     return xyz @ BT2020.from_xyz().T
 
@@ -41,7 +47,7 @@ def test_tone_curve_rises_from_black_towards_white():
     assert tone_curve(0.0) == 0.0
     assert np.all(np.diff(y) > 0)
     assert np.all(y < 1)
-    assert y[STOPS == 5.0][0] > 0.95  # five stops over mid-grey is nearly white
+    assert y[STOPS == 5.0][0] > 0.95
 
 
 def test_mid_tone_slope_follows_the_contrast():

@@ -107,7 +107,8 @@ final class LUTGeometryInvariantTests: XCTestCase {
 
     // MARK: - SensorCrop
 
-    /// INV-CROP-1: for any frame and focal length the crop is 3:2, centred, and inside the frame.
+    /// INV-CROP-1: for any frame and focal length the crop is 3:2 the frame's way round (portrait
+    /// only for a frame taller than wide), centred, and inside the frame.
     func testCropIsThreeByTwoCentredAndInside() {
         var rng = SplitMix64(seed: 34)
         for _ in 0..<cases {
@@ -118,7 +119,9 @@ final class LUTGeometryInvariantTests: XCTestCase {
             let r = SensorCrop.rectThreeByTwo(in: extent, focalLength: focal)
             let eps = 1e-9 * max(extent.width, extent.height, 1)
             let message = "extent=\(extent) \(focal.displayName)"
-            XCTAssertEqual(r.width, r.height * 3 / 2, accuracy: eps, message)
+            let portrait = extent.height > extent.width
+            XCTAssertEqual(r.height > r.width, portrait, message)
+            XCTAssertEqual(max(r.width, r.height), min(r.width, r.height) * 3 / 2, accuracy: eps, message)
             XCTAssertEqual(r.midX, extent.midX, accuracy: eps, message)
             XCTAssertEqual(r.midY, extent.midY, accuracy: eps, message)
             XCTAssertGreaterThanOrEqual(r.minX, extent.minX - eps, message)
@@ -144,8 +147,10 @@ final class LUTGeometryInvariantTests: XCTestCase {
 
     // MARK: - PreviewGeometry
 
+    /// Camera frames are sensor-native, never taller than wide; the front camera's too (#45), whose
+    /// DNG alone comes upright.
     private func sensorAspect(_ rng: inout SplitMix64) -> Double {
-        [4.0 / 3.0, 16.0 / 9.0, 3.0 / 2.0, 1].randomElement(using: &rng)! * Double.random(in: 0.9...1.1, using: &rng)
+        [4.0 / 3.0, 16.0 / 9.0, 3.0 / 2.0, 1].randomElement(using: &rng)! * Double.random(in: 1...1.1, using: &rng)
     }
 
     /// INV-GEOM-1: every point of the preview maps to a device point inside the crop, which is
@@ -194,8 +199,8 @@ final class LUTGeometryInvariantTests: XCTestCase {
     }
 
     /// INV-GEOM-3: preview point → device point → drawn preview comes back to the same preview
-    /// point, at every focal length: a mark put on the sensor where a tap maps is drawn under the
-    /// tap. Renders an image per case, so fewer cases than the pure-maths tests.
+    /// point, at every focal length and mirrored or not: a mark put on the sensor where a tap maps
+    /// is drawn under the tap. Renders an image per case, so fewer cases than the pure-maths tests.
     func testTapMapsToWhereThePreviewDrawsIt() throws {
         var rng = SplitMix64(seed: 38)
         let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
@@ -206,7 +211,8 @@ final class LUTGeometryInvariantTests: XCTestCase {
                 let crop = PreviewGeometry.crop(sensorAspect: sensor.width / sensor.height, focalLength: focal)
                 let view = CGPoint(
                     x: Double.random(in: 0.1...0.9, using: &rng), y: Double.random(in: 0.1...0.9, using: &rng))
-                let device = PreviewGeometry.devicePoint(fromView: view, crop: crop)
+                let mirrored = Bool.random(using: &rng)
+                let device = PreviewGeometry.devicePoint(fromView: view, crop: crop, mirrored: mirrored)
                 // CIImage is bottom-left origin; device points are top-left.
                 let mark = CIImage(color: .white).cropped(
                     to: CGRect(
@@ -214,8 +220,8 @@ final class LUTGeometryInvariantTests: XCTestCase {
                 let drawn = mark.composited(
                     over: CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: sensor))
                 )
-                .livePreviewFrame(focalLength: focal, filling: size)
-                let message = "sensor=\(sensor) \(focal.displayName) view=\(view)"
+                .livePreviewFrame(focalLength: focal, filling: size, mirrored: mirrored)
+                let message = "sensor=\(sensor) \(focal.displayName) view=\(view) mirrored=\(mirrored)"
                 // The extent may round to the next whole pixel.
                 XCTAssertEqual(drawn.extent.width, size.width, accuracy: 0.5, message)
                 XCTAssertEqual(drawn.extent.height, size.height, accuracy: 0.5, message)

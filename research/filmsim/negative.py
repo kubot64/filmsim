@@ -53,7 +53,13 @@ def layer_matrix(film: ModuleType, space: RGBSpace = BT2020) -> np.ndarray:
     aligned = [sd.copy().align(shape) for sd in patches.values()]
     refl = np.array([sd.values for sd in aligned])
     xyz = (
-        np.array([colour.sd_to_XYZ(sd, cmfs=cmfs, illuminant=illuminant) for sd in aligned]) / 100.0
+        np.array(
+            [
+                colour.sd_to_XYZ(sd, cmfs=cmfs, illuminant=illuminant, method="Integration")
+                for sd in aligned
+            ]
+        )
+        / 100.0
     )
     rgb = xyz @ space.from_xyz().T
     sens = np.stack([_sensitivity(film, layer, wl) for layer in LAYERS])

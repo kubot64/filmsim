@@ -25,8 +25,6 @@ CLIP_LEVEL = 0.99
 
 @dataclass(frozen=True)
 class Shot:
-    """A DNG and whichever companions were saved with it."""
-
     dng: Path
     preview: Path | None = None
     iphone: Path | None = None

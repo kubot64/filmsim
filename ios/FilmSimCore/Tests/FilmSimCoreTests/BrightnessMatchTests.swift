@@ -29,8 +29,15 @@ final class BrightnessMatchTests: XCTestCase {
     }
 
     func testMedianLikeNumpy() {
+        XCTAssertEqual(BrightnessMatch.median([]), 0)
         XCTAssertEqual(BrightnessMatch.median([3, 1, 2]), 2)
         XCTAssertEqual(BrightnessMatch.median([4, 1, 3, 2]), 2.5)
+    }
+
+    func testBlockMeansReturnsEmptyForInvalidBounds() {
+        XCTAssertEqual(BrightnessMatch.blockMeans([], width: 2, height: 2, rows: 1, columns: 1), [])
+        XCTAssertEqual(BrightnessMatch.blockMeans([1, 2, 3, 4], width: 2, height: 2, rows: 0, columns: 1), [])
+        XCTAssertEqual(BrightnessMatch.blockMeans([1, 2, 3, 4], width: 2, height: 2, rows: 3, columns: 1), [])
     }
 
     private let context = CIContext(options: [

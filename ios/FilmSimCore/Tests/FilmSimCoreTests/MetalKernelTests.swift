@@ -13,6 +13,7 @@ import XCTest
 final class MetalKernelTests: XCTestCase {
     private static var library: Data?
     private static var loadError: String?
+    private static var tempDir: URL?
     private let context = CIContext(options: [
         .workingColorSpace: NSNull(), .outputColorSpace: NSNull(), .workingFormat: CIFormat.RGBAf
     ])
@@ -26,6 +27,7 @@ final class MetalKernelTests: XCTestCase {
             .deletingLastPathComponent()  // ios
             .appendingPathComponent("FilmSim/Shaders/FilmSim.metal")
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("FilmSimMetalKernelTests-\(UUID())")
+        tempDir = dir
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let air = dir.appendingPathComponent("FilmSim.air").path
@@ -36,6 +38,14 @@ final class MetalKernelTests: XCTestCase {
         } catch {
             loadError = "\(error)"
         }
+    }
+
+    override class func tearDown() {
+        if let dir = tempDir {
+            try? FileManager.default.removeItem(at: dir)
+            tempDir = nil
+        }
+        super.tearDown()
     }
 
     private static func xcrun(_ args: [String]) throws {

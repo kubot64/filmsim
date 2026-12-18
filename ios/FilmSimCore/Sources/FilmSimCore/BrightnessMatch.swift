@@ -62,6 +62,9 @@ public enum BrightnessMatch {
     /// Row-major `values` (`width` x `height`) averaged over a rows x columns grid, cells split as
     /// evenly as they can. Same as `block_means` in research/filmsim/preview_frame.py.
     public static func blockMeans(_ values: [Double], width: Int, height: Int, rows: Int, columns: Int) -> [Double] {
+        guard width > 0, height > 0, rows > 0, columns > 0, rows <= height, columns <= width,
+            values.count >= width * height
+        else { return [] }
         let rowStarts = (0...rows).map { $0 * height / rows }
         let columnStarts = (0...columns).map { $0 * width / columns }
         var out: [Double] = []
@@ -81,6 +84,7 @@ public enum BrightnessMatch {
 
     /// The middle value, or the mean of the two middle ones, like `numpy.median`.
     public static func median(_ values: [Double]) -> Double {
+        guard !values.isEmpty else { return 0 }
         let sorted = values.sorted()
         let mid = sorted.count / 2
         return sorted.count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2

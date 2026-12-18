@@ -27,8 +27,8 @@ WARM_HUE_CENTER = 140.0
 WARM_HUE_WIDTH = 80.0
 
 _KR, _KG, _KB = BT709_LUMA
-_CB_SCALE = 2 * (1 - _KB)  # 1.8556
-_CR_SCALE = 2 * (1 - _KR)  # 1.5748
+_CB_SCALE = 2 * (1 - _KB)
+_CR_SCALE = 2 * (1 - _KR)
 
 
 def to_ycbcr(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -66,5 +66,4 @@ def rotate_warm_hues(rgb: np.ndarray, degrees: float, center: float, width: floa
 
 
 def x_series_warm_hue(rgb: np.ndarray) -> np.ndarray:
-    """The fixed warm-hue rotation with the fitted parameters."""
     return rotate_warm_hues(rgb, WARM_HUE_DEGREES, WARM_HUE_CENTER, WARM_HUE_WIDTH)

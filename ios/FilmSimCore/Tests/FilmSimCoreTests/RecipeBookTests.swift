@@ -19,7 +19,6 @@ final class RecipeBookTests: XCTestCase {
         XCTAssertEqual(book.selected.id, book.recipes[0].id)
     }
 
-    /// A plain last-used recipe selects the matching built-in one; nothing is added.
     func testMigratingAPlainRecipeSelectsItsSimulation() {
         var last = Recipe()
         last.filmSimulation = .classicChrome
@@ -28,7 +27,6 @@ final class RecipeBookTests: XCTestCase {
         XCTAssertEqual(book.selected.recipe, last)
     }
 
-    /// Adjustments the user had made are kept as their own recipe and selected.
     func testMigratingAnAdjustedRecipeKeepsIt() {
         var last = Recipe()
         last.filmSimulation = .classicChrome
@@ -134,7 +132,6 @@ final class RecipeBookTests: XCTestCase {
         XCTAssertEqual(book.recipes.last?.recipe.importedLUT, "Agfa")
     }
 
-    /// A LUT already used by another recipe (for example the migrated last-used one) gets no extra recipe.
     func testNoExtraRecipeForALUTAlreadyInUse() {
         var last = Recipe()
         last.importedLUT = "Kodak"
@@ -193,7 +190,6 @@ final class RecipeBookTests: XCTestCase {
         XCTAssertTrue(book.recipes.contains { $0.id == id })
     }
 
-    /// Adjusting the recipe made for a LUT, without changing the look, keeps it the LUT's recipe.
     func testAdjustingALUTRecipeKeepsItTheLUTsRecipe() {
         var book = RecipeBook.initial()
         book.addImportedLUT(named: "Kodak", displayName: "Kodak")
@@ -207,7 +203,6 @@ final class RecipeBookTests: XCTestCase {
         XCTAssertEqual(book.selected.name, "コダック")
     }
 
-    /// A book with the plain recipe made for the "Kodak" LUT selected and switched to Classic Chrome.
     private func bookWithKodakRecipeSwitchedToBuiltIn() -> RecipeBook {
         var book = RecipeBook.initial()
         book.addImportedLUT(named: "Kodak", displayName: "Kodak")
@@ -234,7 +229,6 @@ final class RecipeBookTests: XCTestCase {
         XCTAssertEqual(book.selected.id, book.recipes[0].id)
     }
 
-    /// A fresh book loses the plain recipes of the missing looks and selects the remaining one.
     func testMissingLooksLoseTheirPlainRecipes() {
         var book = RecipeBook.initial()
         book.moveOffMissingLooks(available: [.portra400vc])
@@ -409,7 +403,6 @@ final class RecipeBookTests: XCTestCase {
         XCTAssertEqual(book.recipes.map(\.name), ["ナチュラル", "ナチュラル コピー", "ネガフィルム", "アメリカ"])
         XCTAssertEqual(book.selectedID, copy1)
 
-        // Duplicating the source again increments the copy number.
         let copy2 = book.duplicate(sourceID)
         XCTAssertNotNil(copy2)
         XCTAssertEqual(book.recipes[1].id, copy2)
@@ -452,24 +445,20 @@ final class RecipeBookTests: XCTestCase {
         let ids = book.recipes.map(\.id)
         XCTAssertTrue(book.canHide(ids[0]))
 
-        // Hiding the selected first recipe moves selection to the next visible one.
         book.setHidden(ids[0], true)
         XCTAssertEqual(book.selectedID, ids[1])
         XCTAssertEqual(book.visible.map(\.id), [ids[1], ids[2]])
         XCTAssertEqual(book.hidden.map(\.id), [ids[0]])
 
-        // Hiding the last visible in strip order moves selection to the previous visible one.
         book.select(ids[2])
         book.setHidden(ids[2], true)
         XCTAssertEqual(book.selectedID, ids[1])
         XCTAssertEqual(book.visible.map(\.id), [ids[1]])
 
-        // The last remaining visible recipe cannot be hidden.
         XCTAssertFalse(book.canHide(ids[1]))
         book.setHidden(ids[1], true)
         XCTAssertFalse(book.recipes[1].isHidden)
 
-        // Selecting a hidden recipe is ignored; unhiding allows selecting it again.
         book.select(ids[0])
         XCTAssertEqual(book.selectedID, ids[1])
         book.setHidden(ids[0], false)
@@ -527,7 +516,6 @@ final class RecipeBookTests: XCTestCase {
         book.moveVisible(fromOffsets: IndexSet(integer: 0), toOffset: 2)
         XCTAssertEqual(book.recipes.map(\.id), [ids[2], ids[1], ids[0], ids[3]])
 
-        // Out-of-bounds moves are ignored.
         let before = book
         book.moveVisible(fromOffsets: IndexSet(integer: 5), toOffset: 0)
         book.moveVisible(fromOffsets: IndexSet(integer: 0), toOffset: 10)

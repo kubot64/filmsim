@@ -5,7 +5,7 @@
 ## 決まった操作
 
 - **issue を作る**：`gh issue create --title "..." --body "..."`。複数行の本文はヒアドキュメントで渡す
-- **issue を読む**：`gh issue view <番号> --comments`。コメントは `jq` で絞り、ラベルもあわせて取る
+- **issue を読む**：`gh issue view <番号> --json number,title,body,labels,comments`。`--comments` を付けた形は、端末でない実行ではコメントだけを出し、本文を出さない（コメントがなければ何も出ない）
 - **issue の一覧**：`gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'`。必要に応じて `--label` と `--state` で絞る
 - **コメントする**：`gh issue comment <番号> --body "..."`
 - **ラベルを付ける・外す**：`gh issue edit <番号> --add-label "..."` / `--remove-label "..."`
@@ -19,7 +19,7 @@
 
 `yes` にすると、PR も issue と同じラベルと状態で扱い、`gh pr` の同じ操作を使う。
 
-- **PR を読む**：`gh pr view <番号> --comments`。差分は `gh pr diff <番号>`
+- **PR を読む**：`gh pr view <番号> --json number,title,body,labels,comments`。差分は `gh pr diff <番号>`
 - **トリアージする外部の PR の一覧**：`gh pr list --state open --json number,title,body,labels,author,authorAssociation,comments` を取り、`authorAssociation` が `CONTRIBUTOR`、`FIRST_TIME_CONTRIBUTOR`、`NONE` のものだけを残す（`OWNER`、`MEMBER`、`COLLABORATOR` は外す）
 - **コメント、ラベル、閉じる**：`gh pr comment`、`gh pr edit --add-label` / `--remove-label`、`gh pr close`
 
@@ -31,7 +31,7 @@ GitHub の issue を作る。
 
 ## スキルが「関係する ticket を取ってくる」と言ったとき
 
-`gh issue view <番号> --comments` を実行する。
+上の「issue を読む」の形で読む。
 
 ## wayfinder の操作
 

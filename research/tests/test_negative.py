@@ -1,3 +1,4 @@
+import warnings
 from pathlib import Path
 
 import colour
@@ -27,9 +28,25 @@ def colorchecker_linear() -> np.ndarray:
     d65 = colour.SDS_ILLUMINANTS["D65"].copy().align(shape)
     sds = colour.SDS_COLOURCHECKERS["ColorChecker N Ohta"].values()
     xyz = np.array(
-        [colour.sd_to_XYZ(sd.copy().align(shape), cmfs=cmfs, illuminant=d65) / 100 for sd in sds]
+        [
+            colour.sd_to_XYZ(
+                sd.copy().align(shape), cmfs=cmfs, illuminant=d65, method="Integration"
+            )
+            / 100
+            for sd in sds
+        ]
     )
     return xyz @ BT2020.from_xyz().T
+
+
+def test_layer_matrix_emits_no_colour_warnings():
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", colour.utilities.ColourRuntimeWarning)
+        layer_matrix(portra400vc)
+    runtime_warnings = [
+        w for w in caught if issubclass(w.category, colour.utilities.ColourRuntimeWarning)
+    ]
+    assert not runtime_warnings
 
 
 def test_layer_matrix_keeps_neutrals_neutral():

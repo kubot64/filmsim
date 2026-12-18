@@ -63,7 +63,6 @@ def _tone_params(rng: np.random.Generator, n: int) -> np.ndarray:
 
 
 def build() -> dict:
-    """All fixtures, from SEED. Same inputs every run; outputs follow the current code."""
     rng = np.random.default_rng(SEED)
     transforms: dict[str, list] = {}
 

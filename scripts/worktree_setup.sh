@@ -3,8 +3,7 @@
 # its own worktree can run the measurements, `make device` and the tests like the main checkout.
 #
 # Run by the SessionStart hook before scripts/fetch_luts.sh; does nothing in the main checkout.
-# Links what is large or personal (samples, .device.env, local Claude settings) and copies the
-# official LUTs (Xcode bundles them, and a copy keeps the build independent of the main checkout).
+# Link large or personal files. Copy the LUTs so Xcode can bundle them independently of the main checkout.
 # Never overwrites a file the worktree already has.
 #
 # Usage: scripts/worktree_setup.sh

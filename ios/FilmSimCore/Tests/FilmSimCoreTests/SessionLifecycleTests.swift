@@ -1,0 +1,149 @@
+import XCTest
+
+@testable import FilmSimCore
+
+final class SessionLifecycleTests: XCTestCase {
+    func testStartsAfterInitialConfigurationWhenVisibleAndActive() {
+        var lifecycle = SessionLifecycle()
+        XCTAssertEqual(lifecycle.viewAppeared(isAppActive: true), .none)
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: true), .startSession)
+        XCTAssertTrue(lifecycle.shouldRun)
+    }
+
+    /// Moving to the background while configuration is in flight must leave the session stopped
+    /// once configuration finishes, and resume only when the app becomes active again.
+    func testStaysStoppedWhenBackgroundedDuringConfiguration() {
+        var lifecycle = SessionLifecycle()
+        XCTAssertEqual(lifecycle.viewAppeared(isAppActive: true), .none)
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.scenePhaseChanged(isActive: false), .stopSession)
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: true), .none)
+        XCTAssertFalse(lifecycle.shouldRun)
+
+        XCTAssertEqual(lifecycle.scenePhaseChanged(isActive: true), .startSession)
+        XCTAssertTrue(lifecycle.shouldRun)
+    }
+
+    func testStaysStoppedWhenViewDisappearsDuringConfiguration() {
+        var lifecycle = SessionLifecycle()
+        XCTAssertEqual(lifecycle.viewAppeared(isAppActive: true), .none)
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.viewDisappeared(), .stopSession)
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: true), .none)
+        XCTAssertFalse(lifecycle.shouldRun)
+
+        // Becoming active while the camera view is off-screen must not start the session.
+        XCTAssertEqual(lifecycle.scenePhaseChanged(isActive: false), .stopSession)
+        XCTAssertEqual(lifecycle.scenePhaseChanged(isActive: true), .none)
+
+        // Reappearing restarts the already-configured session.
+        XCTAssertEqual(lifecycle.viewAppeared(isAppActive: true), .startSession)
+    }
+
+    func testStartsWhenBackgroundedAndReactivatedBeforeConfigurationFinishes() {
+        var lifecycle = SessionLifecycle()
+        XCTAssertEqual(lifecycle.viewAppeared(isAppActive: true), .none)
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.scenePhaseChanged(isActive: false), .stopSession)
+        XCTAssertEqual(lifecycle.scenePhaseChanged(isActive: true), .none)
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: true), .startSession)
+    }
+
+    func testCameraSwitchWhileBackgroundedStaysStopped() {
+        var lifecycle = SessionLifecycle()
+        _ = lifecycle.viewAppeared(isAppActive: true)
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: true), .startSession)
+
+        // Start switching to the front camera, then move to background before it finishes.
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.scenePhaseChanged(isActive: false), .stopSession)
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: true), .none)
+        XCTAssertFalse(lifecycle.shouldRun)
+    }
+
+    func testFailedInitialConfigurationDoesNotStart() {
+        var lifecycle = SessionLifecycle()
+        _ = lifecycle.viewAppeared(isAppActive: true)
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: false), .none)
+        XCTAssertFalse(lifecycle.isConfigured)
+        XCTAssertFalse(lifecycle.shouldRun)
+    }
+
+    func testFailedCameraSwitchKeepsConfiguredSessionRunningOnlyWhenActive() {
+        var lifecycle = SessionLifecycle()
+        _ = lifecycle.viewAppeared(isAppActive: true)
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: true), .startSession)
+
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: false), .startSession)
+
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertEqual(lifecycle.scenePhaseChanged(isActive: false), .stopSession)
+        XCTAssertEqual(lifecycle.finishConfiguring(succeeded: false), .none)
+    }
+
+    func testRejectsConcurrentConfiguration() {
+        var lifecycle = SessionLifecycle()
+        XCTAssertTrue(lifecycle.beginConfiguring())
+        XCTAssertFalse(lifecycle.beginConfiguring())
+    }
+
+    /// INV-SESSION-1: after any random sequence of lifecycle events and serial-queue actions,
+    /// whenever configuration is idle the simulated session's running state equals `shouldRun`.
+    func testInvariantRunningStateMatchesShouldRunAcrossRandomSequences() {
+        var rng = SplitMix64(seed: 151)
+        var lifecycle = SessionLifecycle()
+        var isRunning = false
+        var history: [String] = []
+
+        func apply(_ action: SessionLifecycle.Action) {
+            switch action {
+            case .none: break
+            case .startSession: isRunning = true
+            case .stopSession: isRunning = false
+            }
+        }
+
+        for step in 0..<2_000 {
+            let op = Int.random(in: 0..<6, using: &rng)
+            switch op {
+            case 0:
+                let active = Bool.random(using: &rng)
+                history.append("appear(\(active))")
+                apply(lifecycle.viewAppeared(isAppActive: active))
+            case 1:
+                history.append("disappear")
+                apply(lifecycle.viewDisappeared())
+            case 2:
+                let active = Bool.random(using: &rng)
+                history.append("scene(\(active))")
+                apply(lifecycle.scenePhaseChanged(isActive: active))
+            case 3:
+                history.append("beginConfig")
+                _ = lifecycle.beginConfiguring()
+            case 4:
+                if lifecycle.isConfiguring {
+                    let ok = Bool.random(using: &rng)
+                    history.append("finishConfig(\(ok))")
+                    apply(lifecycle.finishConfiguring(succeeded: ok))
+                }
+            default:
+                if lifecycle.isConfiguring {
+                    history.append("finishConfig(true)")
+                    apply(lifecycle.finishConfiguring(succeeded: true))
+                }
+            }
+            if history.count > 12 { history.removeFirst() }
+
+            if !lifecycle.isConfiguring {
+                XCTAssertEqual(
+                    isRunning, lifecycle.shouldRun,
+                    "step=\(step) recent=\(history) state=\(lifecycle)")
+            }
+        }
+    }
+}

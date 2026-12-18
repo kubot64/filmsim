@@ -1,5 +1,3 @@
-"""End-to-end render: linear scene RGB -> Fujifilm look."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass

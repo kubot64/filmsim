@@ -216,6 +216,8 @@ final class CameraController: NSObject, ObservableObject {
                     MainActor.assumeIsolated { self?.lensMoved(to: position) }
                 }
             }
+            focusViewPoint = CGPoint(x: 0.5, y: 0.5)
+            isAEAFLocked = false
             setFocalLength(FocalLength.stored())
             exposeAtZeroBias(device)
             reportBayerStatus(maxPhotoSize: info.maxPhotoSize, dimensionList: info.dimensionList)
@@ -234,8 +236,6 @@ final class CameraController: NSObject, ObservableObject {
             fail(target == .front ? "前面カメラがありません" : "広角カメラがありません"); return
         }
         guard sessionLifecycle.beginConfiguring() else { return }
-        focusViewPoint = CGPoint(x: 0.5, y: 0.5)
-        isAEAFLocked = false
         Task { [weak self] in
             _ = await self?.applyCameraConfiguration(next, addPreviewOutput: false)
         }

@@ -288,7 +288,9 @@ private struct ShotPage: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .task(id: "\(shot.id) \(raw)") {
                 image = nil
-                image = await load(size: geo.size)
+                let loaded = await load(size: geo.size)
+                guard !Task.isCancelled else { return }
+                image = loaded
             }
         }
         .accessibilityLabel(

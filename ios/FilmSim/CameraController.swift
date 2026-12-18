@@ -73,9 +73,8 @@ final class CameraController: NSObject, ObservableObject {
         /// The recipe and focal length when the shutter was pressed; a later change applies to the next shot.
         let recipe: SavedRecipe
         let focalLength: FocalLength
-        var rawData: Data?
-        /// The photo the iPhone processed itself (HEIC). Saved only in Debug builds when switched on (#71).
-        var processedData: Data?
+        /// Collects RAW and optional iPhone-processed photo callbacks, keeping their errors separate.
+        var delivery = CaptureDelivery()
         /// The preview frame at the shutter press, encoded off the main actor (#65). Nil when not saved.
         var previewFrame: Task<Data?, Never>?
         /// The compensation when the shutter was pressed, applied when developing.
@@ -115,7 +114,9 @@ final class CameraController: NSObject, ObservableObject {
         ) { [weak self] c, _ in
             let rotation = HoldingOrientation.controlRotation(
                 captureAngle: Double(c.videoRotationAngleForHorizonLevelCapture))
-            Task { @MainActor in self?.controlRotation = rotation }
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.controlRotation = rotation }
+            }
         }
         guard use(back) else { return }
         addPreviewOutput()
@@ -146,7 +147,9 @@ final class CameraController: NSObject, ObservableObject {
             focusSettling = FocusSettling()
             lensObservation = device.observe(\.lensPosition, options: [.initial, .new]) { [weak self] d, _ in
                 let position = d.lensPosition
-                Task { @MainActor in self?.lensMoved(to: position) }
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated { self?.lensMoved(to: position) }
+                }
             }
             keepUnmirrored()
             setFocalLength(FocalLength.stored())
@@ -392,8 +395,8 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
     nonisolated func photoOutput(_: AVCapturePhotoOutput, willCapturePhotoFor _: AVCaptureResolvedPhotoSettings) {
         // Exposure is starting, and the photo output plays the shutter sound now. Don't add one.
         // This callback is not on the main actor. It fires once per capture request.
-        Task { @MainActor in
-            self.shutterFlash += 1
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.shutterFlash += 1 }
         }
     }
 
@@ -403,8 +406,12 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
         let id = photo.resolvedSettings.uniqueID
         let isRaw = photo.isRawPhoto
         let data = photo.fileDataRepresentation()
-        Task { @MainActor in
-            if isRaw { self.inflight[id]?.rawData = data } else { self.inflight[id]?.processedData = data }
+        let photoError = error
+        // FIFO main-queue dispatch preserves delegate delivery order before didFinishCaptureFor.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                self?.inflight[id]?.delivery.receivePhoto(isRaw: isRaw, data: data, error: photoError)
+            }
         }
     }
 
@@ -414,37 +421,60 @@ extension CameraController: AVCapturePhotoCaptureDelegate {
     ) {
         let id = resolvedSettings.uniqueID
         let rawDims = resolvedSettings.rawPhotoDimensions
-        Task { @MainActor in
-            // Paired with `beginDeveloping` in `capture`. Runs after the save, including on failure,
-            // so the thumbnail stops spinning when the short notice appears.
-            defer { self.endDeveloping() }
-            guard let pending = self.inflight.removeValue(forKey: id) else { return }
-            if let err = error { self.fail("撮影に失敗しました: \(err.localizedDescription)"); return }
-            guard let raw = pending.rawData else { self.fail("RAW データが返りませんでした"); return }
-            let saved = await Developer.shared.developAndSave(
-                rawData: raw,
-                saveDNG: AppPreferences.saveDNG,
-                previewFramePNG: await pending.previewFrame?.value,
-                iPhonePhotoHEIC: AppPreferences.saveIPhonePhoto ? pending.processedData : nil,
-                archive: AppPreferences.keepCaptures ? AppPreferences.captureArchive : nil,
-                recipe: pending.recipe.recipe,
-                exposureCompensation: Double(pending.exposureCompensation),
-                previewMedian: await pending.previewMedian?.value,
-                focalLength: pending.focalLength
-            )
-            if saved.savedAnything {
-                ShotStore.shared.append(
-                    ShotRecord(
-                        date: Date(), heicAssetID: saved.heicAssetID, dngAssetID: saved.dngAssetID,
-                        recipeName: pending.recipe.name, recipe: pending.recipe.recipe,
-                        focalLength: pending.focalLength,
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let pending = self.inflight.removeValue(forKey: id) else { return }
+                let raw: Data
+                let processed: Data?
+                let processedError: (any Error)?
+                switch pending.delivery.finish(captureError: error) {
+                case .captureFailed(let err):
+                    self.fail("撮影に失敗しました: \(err.localizedDescription)")
+                    self.endDeveloping()
+                    return
+                case .missingRaw:
+                    self.fail("RAW データが返りませんでした")
+                    self.endDeveloping()
+                    return
+                case .ready(let rawData, let processedData, let err):
+                    raw = rawData
+                    processed = processedData
+                    processedError = err
+                }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    // Paired with `beginDeveloping` in `capture`. Runs after the save, including on failure,
+                    // so the thumbnail stops spinning when the short notice appears.
+                    defer { self.endDeveloping() }
+                    let saved = await Developer.shared.developAndSave(
+                        rawData: raw,
+                        saveDNG: AppPreferences.saveDNG,
+                        previewFramePNG: await pending.previewFrame?.value,
+                        iPhonePhotoHEIC: AppPreferences.saveIPhonePhoto ? processed : nil,
+                        archive: AppPreferences.keepCaptures ? AppPreferences.captureArchive : nil,
+                        recipe: pending.recipe.recipe,
                         exposureCompensation: Double(pending.exposureCompensation),
-                        brightnessMatch: saved.brightnessMatch
-                    ), thumbnailJPEG: saved.thumbnailJPEG)
+                        previewMedian: await pending.previewMedian?.value,
+                        focalLength: pending.focalLength
+                    )
+                    if saved.savedAnything {
+                        ShotStore.shared.append(
+                            ShotRecord(
+                                date: Date(), heicAssetID: saved.heicAssetID, dngAssetID: saved.dngAssetID,
+                                recipeName: pending.recipe.name, recipe: pending.recipe.recipe,
+                                focalLength: pending.focalLength,
+                                exposureCompensation: Double(pending.exposureCompensation),
+                                brightnessMatch: saved.brightnessMatch
+                            ), thumbnailJPEG: saved.thumbnailJPEG)
+                    }
+                    self.status = "RAW \(rawDims.width)x\(rawDims.height)、\(raw.count / 1_000_000)MB。\(saved.message)"
+                    if let failure = saved.archiveFailure { self.status += "（端末に残せませんでした: \(failure)）" }
+                    if AppPreferences.saveIPhonePhoto, let processedError {
+                        self.status += "（iPhone 写真なし: \(processedError.localizedDescription)）"
+                    }
+                    if !saved.result.isSuccess { self.notice = Notice(text: saved.message) }
+                }
             }
-            self.status = "RAW \(rawDims.width)x\(rawDims.height)、\(raw.count / 1_000_000)MB。\(saved.message)"
-            if let failure = saved.archiveFailure { self.status += "（端末に残せませんでした: \(failure)）" }
-            if !saved.result.isSuccess { self.notice = Notice(text: saved.message) }
         }
     }
 }
